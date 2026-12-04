@@ -1,0 +1,36 @@
+# Dependencies & build output
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+.vite/
+.turbo/
+.pnpm-store/
+
+# Test artefacts
+playwright-report/
+test-results/
+
+# Environment (only .env.example is tracked)
+.env
+.env.*
+!.env.example
+
+# Logs & OS / editor files
+*.log
+npm-debug.log*
+pnpm-debug.log*
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Local-only material (never committed)
+.local/
+
+# Claude Code: track rules/, agents/, settings.json; ignore local/personal files
+.claude/settings.local.json
+.claude/handoff.md
+.claude/worktrees/
+CLAUDE.local.md
