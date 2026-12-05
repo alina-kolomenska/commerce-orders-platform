@@ -79,6 +79,40 @@ code existed:
   five non-essential items are now marked optional (spec §1.1 "Build priority"), so the core is built first.
 - Tightened the agent guardrails: more `.env` variants denied, and the reviewer agent limited to the test database.
 
+## Phase 2 — Slice 1A: scaffold, schema, seed, pricing
+
+**What AI did**
+
+- Checked current docs (Context7) for NestJS 12, Prisma 7, Zod 4 and Tailwind v4 before writing config, and
+  checked package compatibility. TypeScript is pinned to 6.0 because `typescript-eslint` does not yet support TS 7.
+- Built the pricing helpers test-first: failing tests from the spec §4 worked example (26397), the IE half-up
+  case (1050 → 242) and a 100% coupon, run red, then implemented.
+- Wrote the Prisma schema, the init migration with hand-written `CHECK` constraints, and a Zod-validated,
+  idempotent seed.
+
+**AI review pass.** The reviewer sub-agent, a second external review and side agents found issues that were
+confirmed (reproduced where possible) before fixing:
+- Timestamps without a time zone: in a non-UTC session, a 10-minute expiry read as −290 minutes. Now `timestamptz`.
+- Stale compiled `.js` files would have been served by Vite instead of the `.tsx` sources.
+- Validation errors did not use the spec's error envelope.
+- The coupon category was not snapshotted on orders.
+- Pricing code in the shared package contradicted the spec (server-only), and the integration-test setup made
+  even pure unit tests need Docker. Both were flagged by side agents.
+
+**Human review notes:**
+- Chose to follow the spec over my own prompt and moved pricing into `apps/api`.
+- Ran the app myself: `pnpm dev` failed on missing env vars. The AI's smoke test had passed only because it set
+  them on the command line; the `.env` path was wrong for the built output.
+- Passed both external reviews to the agent with the instruction to verify each claim before fixing it, update
+  the spec first and write a failing test first (Example 3).
+- Asked for unit and integration tests to be split, so unit tests run without Docker.
+- Reviewed the code comments and added a comment rule to `AGENTS.md` (comments explain why, one line where possible).
+- Re-checked the slice against the requirements ("simple over complex"): dropped a migration drift check and
+  shadow database as over-engineering, kept the DB `CHECK` constraints that protect money and state, and added
+  a minimal README.
+- Created `.env` myself (the agent is denied access to it). Nothing is committed until I have read `git status`
+  and the draft commit message and approved it.
+
 ## Representative prompts
 
 ### Example 1 — Requirement gaps and edge cases (excerpt, lightly condensed)
@@ -119,3 +153,19 @@ with file:line, a concrete failure scenario and a fix.
 
 Outcome: see "AI review pass" above. The idempotency ordering bug and the BullMQ `jobId` dedup traps were fixed
 in the spec before any code was written.
+
+### Example 3 — Verifying review findings before fixing them (excerpt)
+
+```text
+Two reviews of the uncommitted Slice 1A found the issues below. For each one, first check the claim against
+the code and spec. If a finding is wrong, say why and skip it. Then fix it: update the spec first if behaviour
+changes, then write a failing test, watch it fail for the right reason, then change the code.
+...
+Done means: run pnpm typecheck && pnpm lint && pnpm test and paste the real output; apply the migration to the
+local Postgres; run the seed twice in a row without errors; run the reviewer agent on the changes.
+Tell me anything you didn't verify.
+```
+
+Outcome: every finding was confirmed first. The time-zone bug was reproduced in Postgres (−290 minutes) before
+the schema changed. The spec was updated before the coupon-category column was added, and each fix came with a
+failing test. A second reviewer pass then strengthened the constraint tests.

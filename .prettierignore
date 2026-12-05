@@ -1,0 +1,10 @@
+pnpm-lock.yaml
+**/dist/**
+**/coverage/**
+**/src/generated/**
+**/prisma/migrations/**
+docs/
+.claude/
+.local/
+.idea/
+*.md

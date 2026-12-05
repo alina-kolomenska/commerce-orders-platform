@@ -217,8 +217,9 @@ in one transaction, and **(optional, §1.1)** a DB `CHECK` allows only the valid
 
 ## 6. Data model (PostgreSQL via Prisma)
 
-All money columns are `Int` minor units. IDs are UUIDs except seeded customers/products, which keep their
-source ids.
+All money columns are `Int` minor units. All `DateTime` columns are `timestamptz` (`@db.Timestamptz(3)`), so
+comparisons with database `now()` (§8) do not depend on the server or session time zone. IDs are UUIDs except
+seeded customers/products, which keep their source ids.
 
 > **Abbreviated, not a valid schema as written:** child-side relation fields, foreign keys / `@relation`
 > attributes and the `createdAt` / `updatedAt` columns that every table has are omitted for readability.
@@ -283,6 +284,7 @@ model Order {
   couponId               String?
   couponCode             String?                          // snapshot
   discountPercentage     Int?                             // snapshot
+  couponCategory         ProductCategory?                 // snapshot (R-ORD-4); null = all-products coupon
   subtotalMinor          Int
   discountMinor          Int
   netMinor               Int
@@ -346,7 +348,17 @@ model EmailNotificationLog {
 
 DB-level guards (migration SQL): `CHECK` constraints for non-negative money columns, `quantity BETWEEN 1 AND 100`,
 `discountPercentage BETWEEN 1 AND 100`, `net = subtotal - discount` and `total = net + vat` on orders and items,
-and **(optional, §1.1)** valid `(paymentStatus, orderStatus)` pairs (§5).
+a consistent coupon snapshot on orders (no coupon → `couponId`, `couponCode`, `discountPercentage` and
+`couponCategory` all null and `discountMinor = 0`; with a coupon → `couponId`, `couponCode` and
+`discountPercentage` set, `couponCategory` null only for an all-products coupon), and **(optional, §1.1)** valid
+`(paymentStatus, orderStatus)` pairs (§5).
+
+Further guards that back rules stated elsewhere: non-negative customer counters (R-PAY-6), lower-cased customer
+email (R-CUS-1), upper-cased coupon code (R-CPN-2), `inStock < 0` only when `allowSellingWhenOutOfStock`
+(R-STK-1/2/4), `subtotal = unitPrice × quantity` on items, `vatRateBps` 0–10 000, and `sentAt` set exactly when a
+notification is `sent` (§7).
+- **R-PRD-1 (A)** A product has a price in at least one currency (both `priceList` fields are optional in the
+  source data, but a product with neither could never be ordered). Enforced by seed validation and a DB `CHECK`.
 
 ## 7. Background processing (BullMQ on Redis, separate worker process)
 

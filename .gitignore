@@ -3,6 +3,7 @@ node_modules/
 dist/
 build/
 coverage/
+.vitest/
 *.tsbuildinfo
 .vite/
 .turbo/
@@ -34,3 +35,6 @@ pnpm-debug.log*
 .claude/handoff.md
 .claude/worktrees/
 CLAUDE.local.md
+
+# Generated Prisma Client (pnpm db:generate)
+apps/api/src/generated/

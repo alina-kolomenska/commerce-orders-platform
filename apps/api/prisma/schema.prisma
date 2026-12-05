@@ -1,0 +1,201 @@
+// Orders module data model — spec §6. Money columns are Int minor units (R-PRC-4, R-ORD-5).
+// DB-level CHECK constraints live in the migration SQL (Prisma cannot express them).
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum DeliveryCountry {
+  GB
+  IE
+}
+
+enum Currency {
+  GBP
+  EUR
+}
+
+enum ProductCategory {
+  furniture
+  electronics
+}
+
+enum CouponStatus {
+  available
+  reserved
+  redeemed
+}
+
+enum OrderStatus {
+  pending
+  confirmed
+  cancelled
+  refunded
+}
+
+enum PaymentStatus {
+  pending
+  failed
+  paid
+  expired
+  refunded
+}
+
+enum PaymentOutcome {
+  succeeded
+  failed
+}
+
+enum EmailType {
+  order_confirmation
+}
+
+enum EmailStatus {
+  pending
+  retrying
+  sent
+  failed
+}
+
+model Customer {
+  id                   String           @id
+  name                 String
+  email                String           @unique // lower-cased (R-CUS-1)
+  deliveryCountry      DeliveryCountry
+  orderCurrency        Currency
+  completedOrdersCount Int              @default(0)
+  abandonedOrdersCount Int              @default(0)
+  createdAt            DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime         @updatedAt @db.Timestamptz(3)
+  coupons              DiscountCoupon[]
+  orders               Order[]
+}
+
+model DiscountCoupon {
+  id                 String           @id @default(uuid())
+  customerId         String
+  code               String // upper-cased (R-CPN-2)
+  expired            Boolean
+  discountPercentage Int // 1..100 (R-CPN-7)
+  category           ProductCategory? // null = all products (R-CPN-4)
+  status             CouponStatus     @default(available)
+  createdAt          DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime         @updatedAt @db.Timestamptz(3)
+  customer           Customer         @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  orders             Order[]
+
+  @@unique([customerId, code])
+}
+
+model Product {
+  id                         String           @id
+  name                       String
+  shortDescription           String
+  inStock                    Int // may be negative (backorders), R-STK-2
+  allowSellingWhenOutOfStock Boolean
+  category                   ProductCategory?
+  priceGbpMinor              Int? // exposed as priceList.gbpMinor
+  priceEurMinor              Int? // exposed as priceList.eurMinor
+  createdAt                  DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt                  DateTime         @updatedAt @db.Timestamptz(3)
+  orderItems                 OrderItem[]
+}
+
+model Order {
+  id                 String                 @id @default(uuid())
+  customerId         String
+  customerEmail      String // snapshot
+  idempotencyKey     String
+  requestHash        String // sha256 of normalised request body
+  deliveryCountry    DeliveryCountry // snapshot
+  currency           Currency // snapshot
+  vatRateBps         Int // snapshot
+  couponId           String?
+  couponCode         String? // snapshot
+  discountPercentage Int? // snapshot
+  couponCategory     ProductCategory? // snapshot (R-ORD-4); null = all-products coupon
+  subtotalMinor      Int
+  discountMinor      Int
+  netMinor           Int
+  vatMinor           Int
+  totalMinor         Int
+  orderStatus        OrderStatus            @default(pending)
+  paymentStatus      PaymentStatus          @default(pending)
+  expiresAt          DateTime               @db.Timestamptz(3)
+  paidAt             DateTime?              @db.Timestamptz(3)
+  expiredAt          DateTime?              @db.Timestamptz(3)
+  refundedAt         DateTime?              @db.Timestamptz(3)
+  createdAt          DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime               @updatedAt @db.Timestamptz(3)
+  customer           Customer               @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  coupon             DiscountCoupon?        @relation(fields: [couponId], references: [id], onDelete: Restrict)
+  items              OrderItem[]
+  paymentAttempts    PaymentAttempt[]
+  notifications      EmailNotificationLog[]
+
+  @@unique([customerId, idempotencyKey])
+  @@index([paymentStatus, expiresAt]) // expiry sweeper
+  @@index([customerId, createdAt])
+  @@index([createdAt, id]) // list pagination
+  @@index([couponId])
+}
+
+model OrderItem {
+  id             String           @id @default(uuid())
+  orderId        String
+  productId      String
+  productName    String // snapshot
+  category       ProductCategory? // snapshot
+  quantity       Int
+  unitPriceMinor Int // snapshot, excl. VAT
+  subtotalMinor  Int
+  discountMinor  Int
+  netMinor       Int
+  vatMinor       Int
+  totalMinor     Int
+  createdAt      DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @db.Timestamptz(3)
+  order          Order            @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  product        Product          @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, productId])
+  @@index([productId])
+}
+
+model PaymentAttempt {
+  id            String         @id @default(uuid())
+  orderId       String
+  outcome       PaymentOutcome
+  failureReason String?
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime       @updatedAt @db.Timestamptz(3)
+  order         Order          @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([orderId, createdAt])
+}
+
+model EmailNotificationLog {
+  id            String      @id @default(uuid())
+  orderId       String
+  type          EmailType
+  recipient     String
+  subject       String
+  body          String // rendered text at payment time
+  status        EmailStatus @default(pending)
+  attemptCount  Int         @default(0)
+  lastError     String?
+  lastAttemptAt DateTime?   @db.Timestamptz(3)
+  sentAt        DateTime?   @db.Timestamptz(3)
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime    @updatedAt @db.Timestamptz(3)
+  order         Order       @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, type]) // R-EML-4: one confirmation per order
+  @@index([status, updatedAt]) // outbox sweeper
+}

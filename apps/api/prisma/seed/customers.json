@@ -1,0 +1,42 @@
+[
+  {
+    "id": "cust_gb_alice",
+    "name": "Alice Turner",
+    "email": "alice@example.co.uk",
+    "deliveryCountry": "GB",
+    "orderCurrency": "GBP",
+    "completedOrdersCount": 0,
+    "abandonedOrdersCount": 0,
+    "discountCoupons": [
+      { "code": "WELCOME10", "expired": false, "discountPercentage": 10, "category": null },
+      { "code": "FURN10", "expired": false, "discountPercentage": 10, "category": "furniture" },
+      { "code": "ELEC20", "expired": false, "discountPercentage": 20, "category": "electronics" },
+      { "code": "FREEBIE100", "expired": false, "discountPercentage": 100, "category": null },
+      { "code": "SUMMER15", "expired": true, "discountPercentage": 15, "category": null }
+    ]
+  },
+  {
+    "id": "cust_gb_ben",
+    "name": "Ben Clarke",
+    "email": "ben@example.co.uk",
+    "deliveryCountry": "GB",
+    "orderCurrency": "GBP",
+    "completedOrdersCount": 3,
+    "abandonedOrdersCount": 1,
+    "discountCoupons": []
+  },
+  {
+    "id": "cust_ie_siobhan",
+    "name": "Siobhán Murphy",
+    "email": "siobhan@example.ie",
+    "deliveryCountry": "IE",
+    "orderCurrency": "EUR",
+    "completedOrdersCount": 1,
+    "abandonedOrdersCount": 0,
+    "discountCoupons": [
+      { "code": "IRL15", "expired": false, "discountPercentage": 15, "category": null },
+      { "code": "FURN25", "expired": false, "discountPercentage": 25, "category": "furniture" },
+      { "code": "SPRING5", "expired": true, "discountPercentage": 5, "category": "electronics" }
+    ]
+  }
+]

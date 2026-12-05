@@ -1,0 +1,33 @@
+{
+  "name": "commerce-orders-platform",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.8.1",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "pnpm -r build",
+    "dev": "pnpm --filter @orders/shared build && pnpm -r --parallel --filter=!@orders/shared dev",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write .",
+    "test": "pnpm -r test",
+    "test:unit": "pnpm --filter @orders/shared --filter @orders/web test && pnpm --filter @orders/api test:unit",
+    "db:migrate": "pnpm --filter @orders/api db:migrate",
+    "db:migrate:test": "pnpm --filter @orders/api db:migrate:test",
+    "db:seed": "pnpm --filter @orders/api db:seed"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.0.0",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
+    "typescript": "catalog:",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "catalog:"
+  }
+}

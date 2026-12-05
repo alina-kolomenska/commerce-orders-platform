@@ -13,6 +13,7 @@ if behaviour must change, update the spec first, then tests, then code.
 - `pnpm typecheck` — `tsc --noEmit` in every workspace
 - `pnpm lint` — ESLint (flat config) + Prettier check
 - `pnpm test` — Vitest unit + integration (integration needs `docker compose up -d`)
+- `pnpm test:unit` — unit tests only, no Docker needed
 - One workspace: `pnpm --filter @orders/api test -- <pattern>`
 - Local run: `docker compose up -d && pnpm db:migrate && pnpm db:seed && pnpm dev`
 
@@ -44,6 +45,9 @@ if behaviour must change, update the spec first, then tests, then code.
 - Tests for spec business rules put the rule ID in the name, e.g. `it('[R-STK-1] rejects when stock is
   insufficient')`. Plumbing tests (config, health checks, wiring) don't need one.
 - No new dependencies without asking the user first.
+- Comments explain *why* (a non-obvious constraint, a spec rule ID, a workaround), never *what* the code
+  already says. Keep them to one line where possible; no planning notes or TODOs without an issue.
+  Don't edit comments in applied migrations (it changes their checksum).
 
 ## Git & commit hygiene
 - Conventional Commits: `docs:`, `chore:`, `feat:`, `test:`, `fix:`, `refactor:`. Small, atomic commits,

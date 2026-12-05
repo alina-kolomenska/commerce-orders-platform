@@ -6,7 +6,8 @@ paths:
 # API rules (apps/api)
 
 - **Validation:** every controller input (body, params, query) is parsed with the Zod schema from
-  `@orders/shared` via a `ZodValidationPipe`. The `Idempotency-Key` header is parsed separately and fails with
+  `@orders/shared` via Nest's native `StandardSchemaValidationPipe` (global, with an `exceptionFactory` that
+  returns the `VALIDATION_ERROR` envelope). The `Idempotency-Key` header is parsed separately and fails with
   `400 IDEMPOTENCY_KEY_REQUIRED`, not `VALIDATION_ERROR`. Responses are built from shared types; never
   return raw Prisma entities.
 - **Layering:** controller (HTTP only) → service (use-case, owns the transaction) → repository/Prisma.

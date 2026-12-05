@@ -1,0 +1,74 @@
+[
+  {
+    "id": "prod_chair",
+    "name": "Ergonomic Office Chair",
+    "shortDescription": "Adjustable mesh chair with lumbar support.",
+    "inStock": 25,
+    "allowSellingWhenOutOfStock": false,
+    "category": "furniture",
+    "priceList": { "gbpMinor": 4999, "eurMinor": 5899 }
+  },
+  {
+    "id": "prod_headphones",
+    "name": "Wireless Headphones",
+    "shortDescription": "Noise-cancelling over-ear headphones.",
+    "inStock": 3,
+    "allowSellingWhenOutOfStock": false,
+    "category": "electronics",
+    "priceList": { "gbpMinor": 12999, "eurMinor": 14999 }
+  },
+  {
+    "id": "prod_standing_desk",
+    "name": "Standing Desk",
+    "shortDescription": "Electric height-adjustable desk. Made to order (backorder).",
+    "inStock": 0,
+    "allowSellingWhenOutOfStock": true,
+    "category": "furniture",
+    "priceList": { "gbpMinor": 34999, "eurMinor": 39999 }
+  },
+  {
+    "id": "prod_desk_lamp",
+    "name": "Desk Lamp",
+    "shortDescription": "Dimmable LED desk lamp.",
+    "inStock": 0,
+    "allowSellingWhenOutOfStock": false,
+    "category": "furniture",
+    "priceList": { "gbpMinor": 2499, "eurMinor": 2899 }
+  },
+  {
+    "id": "prod_monitor",
+    "name": "27\" 4K Monitor",
+    "shortDescription": "IPS panel, USB-C power delivery.",
+    "inStock": 10,
+    "allowSellingWhenOutOfStock": false,
+    "category": "electronics",
+    "priceList": { "gbpMinor": 27999, "eurMinor": 31999 }
+  },
+  {
+    "id": "prod_kettle_uk",
+    "name": "Electric Kettle (UK plug)",
+    "shortDescription": "1.7 L kettle with a UK three-pin plug. Sold in GBP only.",
+    "inStock": 40,
+    "allowSellingWhenOutOfStock": false,
+    "category": "electronics",
+    "priceList": { "gbpMinor": 3999 }
+  },
+  {
+    "id": "prod_bike_lock",
+    "name": "Bike Lock",
+    "shortDescription": "Hardened steel D-lock. Sold in EUR only.",
+    "inStock": 15,
+    "allowSellingWhenOutOfStock": false,
+    "category": null,
+    "priceList": { "eurMinor": 1050 }
+  },
+  {
+    "id": "prod_gift_wrap",
+    "name": "Gift Wrapping",
+    "shortDescription": "Premium gift wrapping and a handwritten card.",
+    "inStock": 1000,
+    "allowSellingWhenOutOfStock": true,
+    "category": null,
+    "priceList": { "gbpMinor": 500, "eurMinor": 600 }
+  }
+]
