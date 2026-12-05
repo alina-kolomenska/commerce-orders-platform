@@ -12,4 +12,5 @@ allowBuilds:
   '@prisma/engines': true
   '@tailwindcss/oxide': true
   esbuild: true
+  msgpackr-extract: false
   prisma: true

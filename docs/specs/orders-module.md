@@ -417,7 +417,11 @@ occasionally run twice).
      `(customerId, idempotencyKey)`. Found → same `requestHash` returns `200` with that order; different
      hash → `409 IDEMPOTENCY_KEY_REUSED`. Nothing else runs.
   1. Begin transaction. Load products and the coupon (plain reads), validate (R-ORD, R-CUR, R-CPN) and price
-     them (§4). Prices cannot change concurrently (product management is out of scope).
+     them (§4). Prices cannot change concurrently (product management is out of scope). Coupon *availability*
+     (`reserved`/`redeemed` → `COUPON_ALREADY_USED`) is not checked here but only by step 4, which runs after the
+     header insert: otherwise a same-key request whose step 0 just missed the committed original would get `409`
+     instead of the step-2 replay (`200`). Preview checks availability with a plain read *after* its stock
+     check, so it reports errors in the same order as creation (stock before coupon).
   2. Insert the order header with its totals, `paymentStatus = pending` and `expiresAt = now() + TTL`. A
      concurrent request with the same key blocks on the unique `(customerId, idempotencyKey)` index while
      holding no other locks. When the first transaction commits, the second gets a unique violation (`P2002`),
@@ -505,9 +509,10 @@ const ErrorResponse = z.object({ error: z.object({ code: z.string(), message: z.
 
 | HTTP | Code | When |
 |---|---|---|
-| 400 | `VALIDATION_ERROR` | Zod failure (body/query/params); `details` = issues |
+| 400 | `VALIDATION_ERROR` | Zod failure (body/query/params) or unparseable JSON body; `details` = issues |
 | 400 | `IDEMPOTENCY_KEY_REQUIRED` | missing/invalid `Idempotency-Key` on `POST /orders` |
 | 404 | `ORDER_NOT_FOUND`, `NOTIFICATION_NOT_FOUND`, `CUSTOMER_NOT_FOUND` (lookup only) | path/lookup resource missing |
+| 404 | `ROUTE_NOT_FOUND` | no route matches the method and path |
 | 409 | `INSUFFICIENT_STOCK` | R-STK-1 |
 | 409 | `COUPON_ALREADY_USED` | R-CPN-3 |
 | 409 | `ORDER_NOT_PAYABLE`, `ORDER_EXPIRED`, `ORDER_NOT_REFUNDABLE` | §5 |

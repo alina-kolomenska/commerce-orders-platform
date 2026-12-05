@@ -84,13 +84,19 @@ describe('database CHECK constraints (spec §6)', () => {
   });
 
   it('[R-CPN-2][R-CPN-7] stores coupon codes upper-cased with a 1–100 percentage', async () => {
-    expect(await violatedConstraint(`UPDATE "DiscountCoupon" SET code = 'it10'`)).toBe(
-      'DiscountCoupon_code_uppercase_check',
-    );
-    expect(await violatedConstraint(`UPDATE "DiscountCoupon" SET "discountPercentage" = 101`)).toBe(
-      'DiscountCoupon_discountPercentage_check',
-    );
-    expect(await violatedConstraint(`UPDATE "DiscountCoupon" SET "discountPercentage" = 100`)).toBeNull();
+    expect(
+      await violatedConstraint(`UPDATE "DiscountCoupon" SET code = 'it10' WHERE "customerId" = 'c_it'`),
+    ).toBe('DiscountCoupon_code_uppercase_check');
+    expect(
+      await violatedConstraint(
+        `UPDATE "DiscountCoupon" SET "discountPercentage" = 101 WHERE "customerId" = 'c_it'`,
+      ),
+    ).toBe('DiscountCoupon_discountPercentage_check');
+    expect(
+      await violatedConstraint(
+        `UPDATE "DiscountCoupon" SET "discountPercentage" = 100 WHERE "customerId" = 'c_it'`,
+      ),
+    ).toBeNull();
   });
 
   it('[R-PRC-3] keeps order net = subtotal − discount and total = net + VAT', async () => {
@@ -116,26 +122,28 @@ describe('database CHECK constraints (spec §6)', () => {
   it('[R-ORD-1] bounds item quantity to 1–100', async () => {
     expect(
       await violatedConstraint(`UPDATE "OrderItem" SET quantity = 101, "subtotalMinor" = 50500, "netMinor" = 50500,
-        "totalMinor" = 50700`),
+        "totalMinor" = 50700 WHERE "orderId" = '${ORDER_ID}'`),
     ).toBe('OrderItem_quantity_check');
   });
 
   it('[R-PRC-3] keeps item subtotal = unit price × quantity, net and total consistent', async () => {
     expect(
       await violatedConstraint(
-        `UPDATE "OrderItem" SET "subtotalMinor" = 1001, "netMinor" = 1001, "totalMinor" = 1201`,
+        `UPDATE "OrderItem" SET "subtotalMinor" = 1001, "netMinor" = 1001, "totalMinor" = 1201 WHERE "orderId" = '${ORDER_ID}'`,
       ),
     ).toBe('OrderItem_subtotal_check');
-    expect(await violatedConstraint(`UPDATE "OrderItem" SET "netMinor" = 999`)).toBe('OrderItem_net_check');
-    expect(await violatedConstraint(`UPDATE "OrderItem" SET "totalMinor" = 1199`)).toBe(
-      'OrderItem_total_check',
-    );
+    expect(
+      await violatedConstraint(`UPDATE "OrderItem" SET "netMinor" = 999 WHERE "orderId" = '${ORDER_ID}'`),
+    ).toBe('OrderItem_net_check');
+    expect(
+      await violatedConstraint(`UPDATE "OrderItem" SET "totalMinor" = 1199 WHERE "orderId" = '${ORDER_ID}'`),
+    ).toBe('OrderItem_total_check');
   });
 
   it('[R-ORD-5] checks item subtotal without integer overflow (bigint)', async () => {
     expect(
       await violatedConstraint(
-        `UPDATE "OrderItem" SET "unitPriceMinor" = 2147483647, quantity = 2, "subtotalMinor" = 1000`,
+        `UPDATE "OrderItem" SET "unitPriceMinor" = 2147483647, quantity = 2, "subtotalMinor" = 1000 WHERE "orderId" = '${ORDER_ID}'`,
       ),
     ).toBe('OrderItem_subtotal_check');
   });

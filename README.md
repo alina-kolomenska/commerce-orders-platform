@@ -4,8 +4,8 @@ Orders module for an e-commerce platform: product browsing, order creation with 
 payments, automatic 10-minute expiry, asynchronous confirmation emails and refunds.
 Behaviour is specified in [`docs/specs/orders-module.md`](docs/specs/orders-module.md).
 
-> Work in progress: the monorepo, database schema, seed data and pricing domain are in place;
-> the API endpoints, background worker and UI are being built slice by slice.
+> Work in progress: you can browse products and place orders (with coupons, VAT and stock reservation) in the
+> browser. Payments, the expiry worker, confirmation emails, refunds and order lists are being built next.
 
 ## Prerequisites
 
@@ -24,7 +24,11 @@ pnpm db:seed                  # customers, coupons and products (safe to re-run)
 pnpm dev                      # API on http://localhost:3000/api, web on http://localhost:5173
 ```
 
-Health check: `curl http://localhost:3000/api/health/live`.
+Health check: `curl http://localhost:3000/api/health/ready` (checks Postgres and Redis).
+
+Open http://localhost:5173, pick a demo customer (Alice and Ben are GB/GBP, Siobhán is IE/EUR), add products,
+optionally apply one of their coupons (e.g. `FURN10` or `WELCOME10` for Alice) and place the order. Totals come
+from the server (`POST /api/orders/preview`).
 
 ## Checks
 

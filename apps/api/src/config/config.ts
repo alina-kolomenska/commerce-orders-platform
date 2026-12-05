@@ -6,6 +6,8 @@ const ConfigSchema = z.object({
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+  /** BullMQ Redis key prefix; tests use their own so they never touch dev jobs. */
+  BULLMQ_PREFIX: z.string().min(1).default('bull'),
   /** R-PAY-3: unpaid orders expire after this many ms. */
   ORDER_PAYMENT_TTL_MS: z.coerce.number().int().positive().default(600_000),
   /** Spec §7: deterministic simulated email transport. */

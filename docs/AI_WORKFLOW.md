@@ -113,6 +113,56 @@ confirmed (reproduced where possible) before fixing:
 - Created `.env` myself (the agent is denied access to it). Nothing is committed until I have read `git status`
   and the draft commit message and approved it.
 
+## Phase 3 — Slice 1B: order creation API, integration tests, checkout UI
+
+**What AI did**
+
+- Asked before adding dependencies (BullMQ, ioredis, React Testing Library, jsdom, MSW). It removed one test
+  package it had installed without approval. It checked the current BullMQ 6, Nest 12 and MSW 3 docs
+  (Context7) before using their APIs.
+- Implemented the spec §8 creation flow: idempotency lookup outside the transaction, order header with DB-time
+  `expiresAt`, compare-and-set stock decrements in ascending product id, conditional coupon reservation,
+  replay on a unique-key race, deadlock retry. The expiry job is enqueued after commit. All errors use the
+  §9 envelope, through one exception filter. The spec gained a `ROUTE_NOT_FOUND` code first.
+- Wrote failing tests first: unit tests for the error mapping, request hash and transaction retry,
+  integration tests named by rule ID (customers, lines, currency, coupons, stock, idempotency, including
+  10 concurrent orders for 3 units and 5 concurrent replays holding the coupon and the last unit), and
+  checkout component tests with MSW.
+- *Honest caveat:* the first batch of integration tests failed only because the module did not exist yet. To
+  show they really catch bugs, the agent broke the stock condition and the duplicate-key handling on purpose
+  and confirmed that the tests failed (the DB `CHECK` turned overselling into a 500), then restored the code.
+- Smoke-tested the running API with curl (201, then a 200 replay, the missing-key 400, CORS preflight). It
+  did not click through the UI in a browser.
+
+**AI review pass.** The reviewer sub-agent found no blockers and four real issues. All four were fixed with a
+failing test first:
+- *Same-key race:* a repeated request whose idempotency lookup just missed the committed original got
+  `409 COUPON_ALREADY_USED` instead of a `200` replay, because the coupon was checked before the order header
+  insert. Reproduced deterministically by forcing the lookup to miss. Fixed by leaving coupon availability to
+  the reservation step, which runs after the insert. Spec §8 was amended first.
+- *Redis down:* `POST /orders` hung, because ioredis queued commands while offline. The order was already
+  committed, but no response came. Now the connections fail fast and the enqueue has a 2-second timeout:
+  the order returns 201 and the reconcile sweep will expire it.
+- *Client retries:* the web app made a new Idempotency-Key on every click, so retrying after a lost response
+  could create a second order. The key is now kept until the request changes or succeeds.
+- *Test pollution:* orphaned delayed jobs piled up in Redis across test runs. Each test app now uses its own
+  queue prefix and clears it on close.
+- Also fixed: a coupon-snapshot test that could never fail, and a missing race test for orders that list the
+  same products in opposite order.
+
+**Human review notes:**
+- Approved the dependency list.
+- Approved scoping the 1A constraint tests with `WHERE` clauses. Their unscoped `UPDATE`s began failing once
+  the new tests committed rows in parallel. AGENTS.md forbids editing a test without approval.
+- Ran a second, independent review of the slice and asked the agent to check each finding against the code
+  before fixing anything. It confirmed a real checkout bug: "Place order" used the email from 250 ms
+  earlier, so the order could go to the previous customer. It also found that preview and creation reported
+  errors in a different order, and that queue errors were silently dropped. I chose which findings to fix
+  now, which to defer to Slice 2 (lock sort order vs the database collation, a request id in 500 logs) and
+  which to leave.
+- Decided to keep plain Tailwind v4 instead of adding shadcn/ui, and to leave three minor reviewer nits as
+  they are.
+
 ## Representative prompts
 
 ### Example 1 — Requirement gaps and edge cases (excerpt, lightly condensed)
@@ -169,3 +219,20 @@ Tell me anything you didn't verify.
 Outcome: every finding was confirmed first. The time-zone bug was reproduced in Postgres (−290 minutes) before
 the schema changed. The spec was updated before the coupon-category column was added, and each fix came with a
 failing test. A second reviewer pass then strengthened the constraint tests.
+
+### Example 4 — Slice 1B kickoff (excerpt)
+
+```text
+Read .claude/handoff.md, AGENTS.md, CLAUDE.md, and docs/specs/orders-module.md. Let's implement Slice 1B:
+Orders Creation API, DB Integration Tests, and Checkout UI so we can run the app locally and place real
+orders in the browser. Follow strict Red-Green TDD for the API business rules and do NOT commit
+automatically.
+- Enforce the exact §8 creation flow ... Handle P2002 idempotency races cleanly.
+- Integration tests covering [R-CUS-1..2], [R-ORD-1..4], [R-CUR-1], [R-CPN-1..8], [R-STK-1..2], [R-IDM-1]
+  (sequential + concurrent replay with coupon & last unit of stock) ...
+- Run @reviewer on the Slice 1B diff (focusing on §8 lock ordering, idempotency race handling, and error
+  codes), fix any blockers, update .claude/handoff.md ...
+```
+
+Outcome: see Phase 3. The reviewer's same-key race finding was a gap in the spec, not only in the code, so the
+spec changed before the fix.
