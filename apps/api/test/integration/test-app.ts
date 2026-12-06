@@ -4,7 +4,11 @@ import { type Queue } from 'bullmq';
 import { createApp } from '../../src/app.js';
 import { loadConfig, type AppConfig } from '../../src/config/config.js';
 import { resolveTestDatabaseUrl } from '../../src/config/test-database.js';
-import { ORDER_EXPIRATION_QUEUE } from '../../src/infra/tokens.js';
+import {
+  ORDER_EMAIL_QUEUE,
+  ORDER_EXPIRATION_QUEUE,
+  ORDER_MAINTENANCE_QUEUE,
+} from '../../src/infra/tokens.js';
 
 export function testConfig(overrides: Partial<Record<keyof AppConfig, string>> = {}): AppConfig {
   return loadConfig({
@@ -50,12 +54,23 @@ export async function startTestApp(config: AppConfig = testConfig()): Promise<Te
       return { status: response.status, body: text ? (JSON.parse(text) as unknown) : undefined };
     },
     async close() {
-      const queue = app.get<Queue>(ORDER_EXPIRATION_QUEUE);
-      await Promise.race([
-        queue.obliterate({ force: true }).catch(() => undefined),
-        new Promise((resolve) => setTimeout(resolve, 2_000)),
-      ]);
+      await obliterateQueues(app);
       await app.close();
     },
   };
+}
+
+/** Removes every job under this app's unique BullMQ prefix, so no test leaves jobs behind in Redis. */
+export async function obliterateQueues(app: Pick<INestApplication, 'get'>): Promise<void> {
+  await Promise.all(
+    [ORDER_EXPIRATION_QUEUE, ORDER_EMAIL_QUEUE, ORDER_MAINTENANCE_QUEUE].map((token) =>
+      Promise.race([
+        app
+          .get<Queue>(token)
+          .obliterate({ force: true })
+          .catch(() => undefined),
+        new Promise((resolve) => setTimeout(resolve, 2_000)),
+      ]),
+    ),
+  );
 }

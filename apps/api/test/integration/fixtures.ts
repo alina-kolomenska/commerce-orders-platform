@@ -124,6 +124,13 @@ export async function createFixture(prisma: PrismaClient) {
       (await prisma.discountCoupon.findUniqueOrThrow({ where: { customerId_code: { customerId, code } } }))
         .status,
     orderCount: () => prisma.order.count({ where: { customerId: { in: [ids.gb, ids.ie] } } }),
+    counters: async (customerId: string) => {
+      const c = await prisma.customer.findUniqueOrThrow({ where: { id: customerId } });
+      return { completed: c.completedOrdersCount, abandoned: c.abandonedOrdersCount };
+    },
+    /** Moves expiresAt into the past (DB time), as if the TTL elapsed before the expiry job ran. */
+    makeOverdue: (orderId: string) =>
+      prisma.$executeRaw`UPDATE "Order" SET "expiresAt" = now() - interval '1 second' WHERE id = ${orderId}`,
   };
 }
 
@@ -133,6 +140,8 @@ export async function cleanupFixtures(prisma: PrismaClient): Promise<void> {
     const customerIds = [`it_gb_${s}`, `it_ie_${s}`];
     const orders = { customerId: { in: customerIds } };
     await prisma.orderItem.deleteMany({ where: { order: orders } });
+    await prisma.paymentAttempt.deleteMany({ where: { order: orders } });
+    await prisma.emailNotificationLog.deleteMany({ where: { order: orders } });
     await prisma.order.deleteMany({ where: orders });
     await prisma.discountCoupon.deleteMany({ where: orders });
     await prisma.customer.deleteMany({ where: { id: { in: customerIds } } });

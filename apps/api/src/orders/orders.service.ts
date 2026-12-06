@@ -1,11 +1,20 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { type CreateOrderRequest, type Order as OrderDto, type OrderQuote } from '@orders/shared';
+import {
+  type CreateOrderRequest,
+  type ListOrdersQuery,
+  type ListOrdersResponse,
+  type Order as OrderDto,
+  type OrderQuote,
+} from '@orders/shared';
 import { type AppConfig } from '../config/config.js';
-import { type Customer, type PrismaClient } from '../generated/prisma/client.js';
+import { type Customer, type Prisma, type PrismaClient } from '../generated/prisma/client.js';
 import { DomainError } from '../http/domain-error.js';
+import { validationExceptionFactory } from '../http/validation.js';
 import { CONFIG, PRISMA } from '../infra/tokens.js';
 import { isUniqueViolation, TRANSACTION_OPTIONS, withTransactionRetry } from '../prisma/transaction.js';
+import { byProductIdForLocking } from './domain/lock-order.js';
 import { requestHash } from './domain/request-hash.js';
+import { decodeOrderCursor, encodeOrderCursor } from './order-cursor.js';
 import { OrderExpirationScheduler } from './order-expiration.queue.js';
 import { ORDER_DETAIL_INCLUDE, toOrderDto } from './order-mapper.js';
 import {
@@ -33,6 +42,50 @@ export class OrdersService {
     @Inject(CONFIG) private readonly config: AppConfig,
     @Inject(OrderExpirationScheduler) private readonly expiration: OrderExpirationScheduler,
   ) {}
+
+  /** R-MGT-2. */
+  async get(id: string): Promise<OrderDto> {
+    const row = await this.prisma.order.findUnique({ where: { id }, include: ORDER_DETAIL_INCLUDE });
+    if (!row) throw new DomainError('ORDER_NOT_FOUND', 'Order not found');
+    return toOrderDto(row);
+  }
+
+  /** R-MGT-1: newest first, keyset-paginated on (createdAt, id) to match the list index. */
+  async list(query: ListOrdersQuery): Promise<ListOrdersResponse> {
+    const cursor = query.cursor === undefined ? undefined : decodeOrderCursor(query.cursor);
+    if (cursor === null) {
+      throw validationExceptionFactory([{ message: 'Invalid cursor', path: ['cursor'] }]);
+    }
+    const where: Prisma.OrderWhereInput = {
+      customerEmail: query.email,
+      paymentStatus: query.paymentStatus,
+      ...(cursor && {
+        OR: [{ createdAt: { lt: cursor.createdAt } }, { createdAt: cursor.createdAt, id: { lt: cursor.id } }],
+      }),
+    };
+    const rows = await this.prisma.order.findMany({
+      where,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: query.limit + 1,
+      include: { _count: { select: { items: true } } },
+    });
+    const page = rows.slice(0, query.limit);
+    const last = page.at(-1);
+    return {
+      items: page.map((o) => ({
+        id: o.id,
+        customerEmail: o.customerEmail,
+        currency: o.currency,
+        totalMinor: o.totalMinor,
+        orderStatus: o.orderStatus,
+        paymentStatus: o.paymentStatus,
+        createdAt: o.createdAt.toISOString(),
+        expiresAt: o.expiresAt.toISOString(),
+        itemCount: o._count.items,
+      })),
+      nextCursor: rows.length > query.limit && last ? encodeOrderCursor(last) : null,
+    };
+  }
 
   /** Spec §9: the same validation and pricing as creation, with no reservation or side effects. */
   async preview(request: CreateOrderRequest): Promise<OrderQuote> {
@@ -137,7 +190,7 @@ export class OrdersService {
     });
 
     // R-STK-1/4: compare-and-set decrements in ascending productId, so concurrent orders cannot deadlock.
-    const byProductId = [...priced.lines].sort((a, b) => (a.productId < b.productId ? -1 : 1));
+    const byProductId = [...priced.lines].sort(byProductIdForLocking);
     for (const line of byProductId) {
       const { count } = await tx.product.updateMany({
         where: {

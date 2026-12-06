@@ -46,6 +46,14 @@ export function errorMessage(error: unknown, productNames: ProductNames = new Ma
       return 'This order is too large. Reduce the quantities.';
     case 'IDEMPOTENCY_KEY_REUSED':
       return 'This submission was already used for a different order. Please try again.';
+    case 'ORDER_NOT_FOUND':
+      return 'Order not found. It may have been placed against a different database.';
+    case 'ORDER_EXPIRED':
+      return 'The 10-minute payment window has closed, so this order expired and its stock and coupon were released.';
+    case 'ORDER_NOT_PAYABLE':
+      return 'This order can no longer be paid (it is already paid or refunded).';
+    case 'ORDER_NOT_REFUNDABLE':
+      return 'Only paid orders can be refunded.';
     case 'VALIDATION_ERROR':
       return 'Some fields are invalid. Check the email and quantities.';
     case 'NETWORK_ERROR':

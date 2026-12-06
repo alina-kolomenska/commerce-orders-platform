@@ -109,6 +109,17 @@ describe('CheckoutPage', () => {
     expect(createRequests[0]?.body).toEqual(previewBodies.at(-1));
   });
 
+  it('[R-PAY-1] links the placed order to its detail page, where it can be paid', async () => {
+    const user = renderCheckout();
+    await fillCart(user);
+    await waitForQuote();
+    await user.click(screen.getByRole('button', { name: /place order/i }));
+
+    const confirmation = await screen.findByRole('region', { name: /order placed/i });
+    const link = within(confirmation).getByRole('link', { name: /pay or view order/i });
+    expect(link.getAttribute('href')).toBe(`/orders/${order.id}`);
+  });
+
   it('[R-IDM-1] retries a failed submission with the same Idempotency-Key, and uses a new key after the cart changes', async () => {
     server.use(
       http.post('*/api/orders', async ({ request }) => {
@@ -189,5 +200,61 @@ describe('CheckoutPage', () => {
 
     expect((await screen.findByRole('alert')).textContent).toMatch(/no customer/i);
     expect(screen.getByRole('button', { name: /place order/i }).hasAttribute('disabled')).toBe(true);
+  });
+});
+
+describe('CheckoutPage cart panel on small screens', () => {
+  it('opens the cart as a side panel from the cart bar, and closes it with Escape or the close button', async () => {
+    const user = renderCheckout();
+    await fillCart(user);
+    await waitForQuote();
+
+    const toggle = screen.getByRole('button', { name: /view cart/i });
+    expect(toggle.textContent).toMatch(/3 items · £263\.97/);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    const panel = screen.getByRole('complementary', { name: /cart/i });
+    expect(panel.dataset.state).toBe('closed');
+
+    await user.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(panel.dataset.state).toBe('open');
+    const close = within(panel).getByRole('button', { name: /close cart/i });
+    expect(document.activeElement).toBe(close);
+
+    await user.keyboard('{Escape}');
+    expect(panel.dataset.state).toBe('closed');
+    expect(document.activeElement).toBe(toggle);
+
+    await user.click(toggle);
+    await user.click(within(panel).getByRole('button', { name: /close cart/i }));
+    expect(panel.dataset.state).toBe('closed');
+  });
+});
+
+describe('CheckoutPage cart panel accessibility', () => {
+  it('makes the page behind the open panel inert and keeps Tab focus inside the panel', async () => {
+    const user = renderCheckout();
+    await fillCart(user);
+    await waitForQuote();
+    const catalogue = screen.getByRole('region', { name: /products/i });
+    expect(catalogue.closest('[inert]')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: /view cart/i }));
+    const panel = screen.getByRole('complementary', { name: /cart/i });
+    expect(catalogue.closest('[inert]')).not.toBeNull();
+    expect(screen.getByRole('heading', { name: 'Checkout' }).closest('[inert]')).not.toBeNull();
+    expect(panel.closest('[inert]')).toBeNull();
+
+    const close = within(panel).getByRole('button', { name: /close cart/i });
+    expect(document.activeElement).toBe(close);
+    await user.tab({ shift: true });
+    const last = document.activeElement;
+    expect(panel.contains(last)).toBe(true);
+    expect(last).not.toBe(close);
+    await user.tab();
+    expect(document.activeElement).toBe(close);
+
+    await user.keyboard('{Escape}');
+    expect(catalogue.closest('[inert]')).toBeNull();
   });
 });

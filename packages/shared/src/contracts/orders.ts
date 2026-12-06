@@ -128,3 +128,6 @@ export const ListOrdersResponse = z.object({
   nextCursor: z.string().nullable(),
 });
 export type ListOrdersResponse = z.infer<typeof ListOrdersResponse>;
+
+/** Path parameter `:id` of `/orders/:id/...`. */
+export const OrderId = z.uuid();

@@ -6,7 +6,9 @@
   "scripts": {
     "build": "prisma generate && nest build",
     "dev": "nest start --watch",
+    "dev:worker": "tsx watch src/worker.ts",
     "start": "node dist/src/main.js",
+    "start:worker": "node dist/src/worker.js",
     "typecheck": "prisma generate && tsc --noEmit",
     "test": "vitest run",
     "test:unit": "vitest run --project unit",

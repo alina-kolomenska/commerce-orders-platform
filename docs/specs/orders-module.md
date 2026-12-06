@@ -111,7 +111,8 @@ Assumptions are marked **(A)**; everything else restates the Product Requirement
 - **R-STK-4** Concurrent orders can never oversell a product that disallows selling out of stock.
 
 ### 3.7 Payments, expiry and customer counters
-- **R-PAY-1** Customers can simulate a successful or failed payment attempt. Every attempt is recorded.
+- **R-PAY-1** Customers can simulate a successful or failed payment attempt. Every accepted attempt (one made
+  while the order is payable) is recorded; attempts rejected with `409` (R-PAY-4/5) change nothing and are not.
 - **R-PAY-2 (A)** A failed attempt sets `paymentStatus = failed` but the order stays payable until it expires.
 - **R-PAY-3** An order unpaid 10 minutes (`ORDER_PAYMENT_TTL_MS`, default `600000`) after creation becomes
   `expired`, independently of any client activity.
@@ -373,6 +374,10 @@ Redis lost.
 | `order-confirmation-email` | `email-<notificationId>` | after successful payment commits | attempts 5, exponential 2 s, `removeOnComplete: { age: 1h }`, `removeOnFail: { age: 7d }` | `NotificationsService.deliver(notificationId)` |
 | `order-maintenance` | scheduler `reconcile` | every 60 s (`upsertJobScheduler`) | single scheduler id, so one run per interval across instances | expiry + outbox sweeps |
 
+The email backoff base (`EMAIL_RETRY_BACKOFF_MS`, default `2000`) and the reconcile interval
+(`RECONCILE_INTERVAL_MS`, default `60000`) are configurable so integration tests need not wait in real time;
+production uses the defaults above.
+
 **Expiration processor (idempotent):** in one transaction lock the order (`FOR UPDATE`). If `paymentStatus ∉
 {pending, failed}` → no-op (already paid/expired/refunded). If DB `now() < expiresAt` (early run) → commit
 nothing, call `job.moveToDelayed(expiresAt, token)` and throw `DelayedError` (re-adding the same `jobId` from
@@ -385,9 +390,10 @@ later re-add is possible; failed email jobs are kept for 7 days so manual retry 
 (if the job has already been removed, the retry endpoint adds a new `email-<id>` job instead).
 
 **Email processor:** load the notification; if `sent` → no-op. Increment `attemptCount`, set `lastAttemptAt`,
-call `EmailTransport.send({ idempotencyKey: notificationId, … })`. Success → `sent`, `sentAt`. Failure →
+call `EmailTransport.send({ idempotencyKey: notificationId, … })`. Success → `sent`, `sentAt`. Failure, or no
+answer within `EMAIL_SEND_TIMEOUT_MS` (default `10000`; counts as a failure with `lastError` "timed out") →
 `lastError`, status `retrying` (attempts left) or `failed` (final attempt), then rethrow so BullMQ applies
-backoff. Never touches the order. Delivery is at-least-once (R-EML-4a).
+backoff. A timed-out send may still be delivered late; the idempotency key lets the provider drop the duplicate. Never touches the order. Delivery is at-least-once (R-EML-4a).
 
 **Simulated transport** (`SimulatedEmailTransport`, behind an `EmailTransport` port) logs the email and
 behaves per env:
@@ -397,10 +403,15 @@ Deterministic on purpose (no random mode), so demos and tests are repeatable. `.
 demonstrates the `failed` state and manual retry.
 
 **Reconcile sweep (every 60 s):**
-1. Orders with `paymentStatus ∈ {pending, failed}` and `expiresAt ≤ now()` (batch 100) → `expireOrder` (covers
+1. Orders with `paymentStatus ∈ {pending, failed}` and `expiresAt ≤ now()` → `expireOrder` (covers
    a lost delayed job or Redis data loss).
 2. Notifications `pending`/`retrying` with `updatedAt` older than 2 min → add `email-<id>` (a no-op if the job
-   still exists, see "Job ids and retention").
+   still exists, see "Job ids and retention"). If that job is already in BullMQ's failed set while the row never
+   recorded `failed` (e.g. the DB was unreachable during the last attempts), the sweep calls
+   `job.retry('failed', { resetAttemptsMade: true })` instead, since `add()` would be ignored for 7 days.
+
+Both steps read in keyset pages of 100 (by `(expiresAt, id)` / `(updatedAt, id)`), up to 10 pages per run. A
+row that fails is logged and skipped, so rows that keep failing cannot hide newer rows behind them.
 
 **Shutdown:** workers close gracefully on SIGTERM (finish active job, stop fetching); BullMQ's stalled-job
 check re-runs jobs from crashed workers, which is safe because processors are idempotent (a stalled job can
@@ -411,7 +422,9 @@ occasionally run twice).
 - Transactions run at Read Committed. Conditional `UPDATE … WHERE` statements re-check their predicate after
   acquiring the row lock, so compare-and-set updates are race-free without Serializable isolation.
 - **Time:** `expiresAt` is computed and compared with database time (`now()`), not the app server clock, so
-  several instances with skewed clocks agree on when an order expires.
+  several instances with skewed clocks agree on when an order expires. A transition reads the DB clock once,
+  after the order row lock is held (`clock_timestamp()`), and uses that one instant for the `isDue` check and
+  for every timestamp it writes (`paidAt`/`expiredAt`/`refundedAt`, the payment attempt's `createdAt`).
 - **Create order** (R-IDM-1 is handled before anything is reserved):
   0. Outside a transaction: resolve the customer (`422 CUSTOMER_NOT_FOUND`), then look up
      `(customerId, idempotencyKey)`. Found → same `requestHash` returns `200` with that order; different

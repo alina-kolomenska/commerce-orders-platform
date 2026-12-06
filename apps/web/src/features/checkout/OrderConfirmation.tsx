@@ -1,5 +1,6 @@
 import { type Order } from '@orders/shared';
 import { formatMinor } from '../../lib/format-minor.js';
+import { Link } from '../../lib/router.js';
 import { Totals } from './Totals.js';
 
 const time = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -45,10 +46,16 @@ export function OrderConfirmation({ order, onNewOrder }: { order: Order; onNewOr
       <div className="mt-3 rounded-xl bg-white p-3">
         <Totals totals={order} />
       </div>
+      <Link
+        href={`/orders/${order.id}`}
+        className="mt-4 block w-full rounded-lg bg-stone-900 px-3 py-2 text-center text-sm font-medium text-white hover:bg-stone-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900"
+      >
+        Pay or view order →
+      </Link>
       <button
         type="button"
         onClick={onNewOrder}
-        className="mt-4 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm font-medium text-stone-800 hover:border-stone-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900"
+        className="mt-2 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm font-medium text-stone-800 hover:border-stone-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900"
       >
         Start a new order
       </button>

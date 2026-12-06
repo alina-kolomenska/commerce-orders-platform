@@ -15,6 +15,13 @@ describe('loadConfig', () => {
     expect(config.API_PORT).toBe(3000);
   });
 
+  it('applies spec §7 worker defaults (email backoff 2 s, send timeout 10 s, reconcile every 60 s)', () => {
+    const config = loadConfig(validEnv);
+    expect(config.EMAIL_RETRY_BACKOFF_MS).toBe(2_000);
+    expect(config.EMAIL_SEND_TIMEOUT_MS).toBe(10_000);
+    expect(config.RECONCILE_INTERVAL_MS).toBe(60_000);
+  });
+
   it('coerces numeric env values', () => {
     const config = loadConfig({ ...validEnv, ORDER_PAYMENT_TTL_MS: '1500', API_PORT: '4000' });
     expect(config.ORDER_PAYMENT_TTL_MS).toBe(1500);

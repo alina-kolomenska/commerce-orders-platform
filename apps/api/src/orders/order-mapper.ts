@@ -5,8 +5,8 @@ import { allowedActions } from './domain/allowed-actions.js';
 export const ORDER_DETAIL_INCLUDE = {
   customer: { select: { id: true, name: true, email: true } },
   items: { orderBy: { productId: 'asc' } },
-  paymentAttempts: { orderBy: { createdAt: 'asc' } },
-  notifications: { orderBy: { createdAt: 'asc' } },
+  paymentAttempts: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+  notifications: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
 } as const satisfies Prisma.OrderInclude;
 
 export type OrderDetailRow = Prisma.OrderGetPayload<{ include: typeof ORDER_DETAIL_INCLUDE }>;

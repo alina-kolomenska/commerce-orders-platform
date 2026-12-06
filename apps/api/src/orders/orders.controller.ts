@@ -1,6 +1,17 @@
-import { Body, Controller, Headers, HttpCode, Inject, Post, Res } from '@nestjs/common';
-import { CreateOrderRequest, IdempotencyKey, type Order, type OrderQuote } from '@orders/shared';
+import { Body, Controller, Get, Headers, HttpCode, Inject, Param, Post, Query, Res } from '@nestjs/common';
+import {
+  CreateOrderRequest,
+  IdempotencyKey,
+  ListOrdersQuery,
+  type ListOrdersResponse,
+  type Order,
+  OrderId,
+  type OrderQuote,
+  PaymentRequest,
+  type PaymentResponse,
+} from '@orders/shared';
 import { DomainError } from '../http/domain-error.js';
+import { OrderTransitionsService } from './order-transitions.service.js';
 import { OrdersService } from './orders.service.js';
 
 interface StatusResponse {
@@ -9,7 +20,36 @@ interface StatusResponse {
 
 @Controller('orders')
 export class OrdersController {
-  constructor(@Inject(OrdersService) private readonly orders: OrdersService) {}
+  constructor(
+    @Inject(OrdersService) private readonly orders: OrdersService,
+    @Inject(OrderTransitionsService) private readonly transitions: OrderTransitionsService,
+  ) {}
+
+  @Get()
+  list(@Query({ schema: ListOrdersQuery }) query: ListOrdersQuery): Promise<ListOrdersResponse> {
+    return this.orders.list(query);
+  }
+
+  @Get(':id')
+  get(@Param('id', { schema: OrderId }) id: string): Promise<Order> {
+    return this.orders.get(id);
+  }
+
+  /** Spec §9: 201 for both a successful and a recorded failed attempt. */
+  @Post(':id/payments')
+  @HttpCode(201)
+  pay(
+    @Param('id', { schema: OrderId }) id: string,
+    @Body({ schema: PaymentRequest }) body: PaymentRequest,
+  ): Promise<PaymentResponse> {
+    return this.transitions.pay(id, body.outcome);
+  }
+
+  @Post(':id/refund')
+  @HttpCode(200)
+  refund(@Param('id', { schema: OrderId }) id: string): Promise<Order> {
+    return this.transitions.refund(id);
+  }
 
   @Post('preview')
   @HttpCode(200)
