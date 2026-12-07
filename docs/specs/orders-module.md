@@ -147,7 +147,9 @@ Assumptions are marked **(A)**; everything else restates the Product Requirement
   stock restored (R-STK-3), coupon released (R-CPN-8). No refund email (out of scope).
 
 ### 3.10 Order management and idempotency
-- **R-MGT-1** List orders (newest first, cursor-paginated, filter by customer email and payment status).
+- **R-MGT-1** List orders (newest first, cursor-paginated, filter by payment status and by customer email).
+  The email filter matches any part of the email, case-insensitively (`ali` finds `alice@example.co.uk`);
+  `%`, `_` and `\` in the filter are matched literally, not as wildcards.
 - **R-MGT-2** Order detail shows lines, totals, statuses, expiry time, payment attempts, notifications and
   `allowedActions` (computed by the server from the state machine).
 - **R-MGT-3 (A)** No authentication (out of scope), so order lists and customer lookup are not
@@ -510,7 +512,7 @@ const ErrorResponse = z.object({ error: z.object({ code: z.string(), message: z.
 | `GET /customers/lookup?email=` **(optional)** | query | `200 { id, name, email, deliveryCountry, orderCurrency, completedOrdersCount, abandonedOrdersCount, availableCoupons[] }` | `400`, `404 CUSTOMER_NOT_FOUND` |
 | `POST /orders/preview` | `CreateOrderRequest` | `200 OrderQuote` (no reservation, no side effects) | as create, except stock is reported as `409 INSUFFICIENT_STOCK` from a non-locking read |
 | `POST /orders` | header `Idempotency-Key: <uuid>`, `CreateOrderRequest` | `201 Order`; replay `200 Order` | `400`, `409`, `422` (see below) |
-| `GET /orders?email=&paymentStatus=&cursor=&limit=` | query (`limit` 1–100, default 20) | `200 { items: OrderSummary[], nextCursor: string\|null }` | `400` |
+| `GET /orders?email=&paymentStatus=&cursor=&limit=` | query (`email` is a trimmed substring, 1–254 chars, R-MGT-1; `limit` 1–100, default 20) | `200 { items: OrderSummary[], nextCursor: string\|null }` | `400` |
 | `GET /orders/:id` | — | `200 Order` | `404 ORDER_NOT_FOUND` |
 | `POST /orders/:id/payments` | `PaymentRequest` | `201 { attempt, order }` (also for a recorded failed attempt) | `404`, `409 ORDER_NOT_PAYABLE`, `409 ORDER_EXPIRED` |
 | `POST /orders/:id/refund` | — | `200 Order` | `404`, `409 ORDER_NOT_REFUNDABLE` |
@@ -544,11 +546,18 @@ Convention: 404 = the URL resource is missing; 422 = the request body refers to 
 2. **Catalogue** — product cards with price excl. VAT in the customer's currency, stock badge
    (in stock / backorder / out of stock / not sold in this currency), quantity selector, cart.
 3. **Checkout** — cart lines, coupon selector, live `POST /orders/preview` (subtotal, discount, net, VAT with
-   rate, total) → "Place order" (`POST /orders`, fresh `Idempotency-Key`).
+   rate, total) → "Place order" (`POST /orders`, fresh `Idempotency-Key`). If the preview rejects the coupon
+   (any `COUPON_*` error), the checkout marks it "not applied" with the reason and shows the quote without it;
+   placing the order then sends no coupon. Adding an eligible product re-applies it automatically.
 4. **Order detail** — statuses, countdown to `expiresAt`, "Simulate successful payment" /
-   "Simulate failed payment", attempt history, refund button, confirmation email status with retries and a
-   preview of the email body.
-5. **Orders list** — filter by email and payment status; responsive table → cards on mobile.
+   "Simulate failed payment", attempt history (newest first, collapsible), refund button, confirmation email
+   status with retries and a preview of the email body. Once the server stops offering `pay` for an order
+   still stored as `pending`/`failed` (the deadline passed and the expiry job has not committed yet), the page
+   shows it as `expired`/`cancelled`, since any payment would be rejected (R-PAY-4), and keeps polling until
+   the stored status catches up.
+5. **Orders list** — filter by part of the email and by payment status; responsive table → cards on mobile.
+   An order still stored as `pending`/`failed` after its `expiresAt` (browser clock when the list was fetched) shows as
+   `expired`/`cancelled`, as on the detail page.
 
 ## 11. Test plan (acceptance criteria → test level)
 

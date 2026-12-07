@@ -17,7 +17,8 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { orderPollInterval } from '../features/orders/order-polling.js';
-import { ApiError, apiRequest } from './api.js';
+import { apiRequest } from './api.js';
+import { isRetryable } from './error-message.js';
 
 export interface OrderFilters {
   email?: string;
@@ -31,8 +32,7 @@ export const queryKeys = {
   order: (id: string) => ['orders', 'detail', id] as const,
 };
 
-const retryUnlessClientError = (failureCount: number, error: Error) =>
-  !(error instanceof ApiError && error.status >= 400 && error.status < 500) && failureCount < 1;
+const retryUnlessClientError = (failureCount: number, error: Error) => isRetryable(error) && failureCount < 1;
 
 export function useProducts(currency: Currency) {
   return useQuery({

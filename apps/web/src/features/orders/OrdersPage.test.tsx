@@ -41,7 +41,7 @@ afterEach(() => {
 afterAll(() => server.close());
 
 function renderOrders() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
   render(
     <QueryClientProvider client={client}>
       <OrdersPage />
@@ -74,6 +74,34 @@ describe('OrdersPage', () => {
     expect(within(first).getByRole('link').getAttribute('href')).toBe(`/orders/${summary(1).id}`);
   });
 
+  it('an unpaid order past expiresAt shows as expired/cancelled until the worker records it', async () => {
+    const past = new Date(Date.now() - 1_000).toISOString();
+    const future = new Date(Date.now() + 60_000).toISOString();
+    respond = () => ({
+      items: [summary(1, { paymentStatus: 'failed', expiresAt: past }), summary(2, { expiresAt: future })],
+      nextCursor: null,
+    });
+    renderOrders();
+
+    const [overdue, open] = await screen.findAllByRole('article');
+    expect(within(overdue!).getByText('expired', { selector: '[data-badge="payment"]' })).toBeTruthy();
+    expect(within(overdue!).getByText('cancelled', { selector: '[data-badge="order"]' })).toBeTruthy();
+    expect(within(open!).getByText('pending', { selector: '[data-badge="payment"]' })).toBeTruthy();
+  });
+
+  it('shows how many products an order has, on its own line under the date', async () => {
+    respond = () => ({
+      items: [summary(1, { itemCount: 1 }), summary(2, { itemCount: 3 })],
+      nextCursor: null,
+    });
+    renderOrders();
+
+    const [one, three] = await screen.findAllByRole('article');
+    expect(within(one!).getByText('1 product')).toBeTruthy();
+    expect(within(three!).getByText('3 products')).toBeTruthy();
+    expect(within(one!).getByText(/5 Dec 2026/).textContent).not.toMatch(/product/);
+  });
+
   it('[R-MGT-1] filters by payment status and customer email', async () => {
     respond = () => ({ items: [summary(1)], nextCursor: null });
     const user = renderOrders();
@@ -84,6 +112,15 @@ describe('OrdersPage', () => {
 
     await user.type(screen.getByLabelText(/customer email/i), 'alice@example.co.uk');
     await waitFor(() => expect(requests.at(-1)?.get('email')).toBe('alice@example.co.uk'));
+  });
+
+  it('[R-MGT-1] filters by part of an email', async () => {
+    respond = () => ({ items: [summary(1)], nextCursor: null });
+    const user = renderOrders();
+    await screen.findAllByRole('article');
+
+    await user.type(screen.getByLabelText(/customer email/i), ' Ali');
+    await waitFor(() => expect(requests.at(-1)?.get('email')).toBe('ali'));
   });
 
   it('[R-MGT-1] loads the next page with the cursor', async () => {
@@ -105,6 +142,56 @@ describe('OrdersPage', () => {
     expect(await screen.findByText(/no orders/i)).toBeTruthy();
   });
 
+  it('tells "no orders yet" apart from "no orders match the filters"', async () => {
+    respond = () => ({ items: [], nextCursor: null });
+    const user = renderOrders();
+    expect(await screen.findByText(/no orders yet/i)).toBeTruthy();
+
+    await user.selectOptions(screen.getByLabelText(/payment status/i), 'refunded');
+    expect(await screen.findByText(/no orders match these filters/i)).toBeTruthy();
+  });
+
+  it('keeps the loaded rows when the next page fails, and can try again', async () => {
+    let failNext = true;
+    server.use(
+      http.get('*/api/orders', ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get('cursor');
+        if (cursor === null) return HttpResponse.json({ items: [summary(1)], nextCursor: 'next-1' });
+        if (failNext)
+          return HttpResponse.json({ error: { code: 'INTERNAL_ERROR', message: 'x' } }, { status: 500 });
+        return HttpResponse.json({ items: [summary(2)], nextCursor: null });
+      }),
+    );
+    const user = renderOrders();
+    await screen.findAllByRole('article');
+
+    await user.click(screen.getByRole('button', { name: /load more/i }));
+    await screen.findByRole('alert');
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+
+    failNext = false;
+    await user.click(screen.getByRole('button', { name: /load more/i }));
+    await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(2));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('offers to try again after the list fails to load', async () => {
+    let failing = true;
+    server.use(
+      http.get('*/api/orders', () =>
+        failing
+          ? HttpResponse.json({ error: { code: 'INTERNAL_ERROR', message: 'x' } }, { status: 500 })
+          : HttpResponse.json({ items: [summary(1)], nextCursor: null }),
+      ),
+    );
+    const user = renderOrders();
+    await screen.findByRole('alert');
+
+    failing = false;
+    await user.click(screen.getByRole('button', { name: /try again/i }));
+    expect(await screen.findAllByRole('article')).toHaveLength(1);
+  });
+
   it('shows an error state', async () => {
     server.use(
       http.get('*/api/orders', () =>
@@ -115,8 +202,7 @@ describe('OrdersPage', () => {
       ),
     );
     renderOrders();
-    // 5xx is retried once (≈1 s) before the error shows.
-    const alert = await screen.findByRole('alert', {}, { timeout: 3_000 });
+    const alert = await screen.findByRole('alert');
     expect(alert.textContent).toMatch(/internal server error/i);
   });
 });

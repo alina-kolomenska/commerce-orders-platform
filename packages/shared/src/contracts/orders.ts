@@ -116,7 +116,8 @@ export const OrderSummary = z.object({
 export type OrderSummary = z.infer<typeof OrderSummary>;
 
 export const ListOrdersQuery = z.object({
-  email: z.string().trim().toLowerCase().pipe(z.email()).optional(),
+  // R-MGT-1: any part of the email (stored lower-case), not only a full address.
+  email: z.string().trim().toLowerCase().min(1).max(254).optional(),
   paymentStatus: PaymentStatus.optional(),
   cursor: z.string().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),

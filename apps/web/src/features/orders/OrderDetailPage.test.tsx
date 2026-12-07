@@ -44,6 +44,7 @@ const paidOrder = (overrides: Partial<Order> = {}): Order => ({
 });
 
 let current: Order;
+let queryClient: QueryClient;
 const payments: unknown[] = [];
 let refunds = 0;
 
@@ -88,9 +89,9 @@ afterAll(() => server.close());
 
 function renderDetail(order: Order) {
   current = order;
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
   render(
-    <QueryClientProvider client={client}>
+    <QueryClientProvider client={queryClient}>
       <OrderDetailPage orderId={ORDER_ID} />
     </QueryClientProvider>,
   );
@@ -159,6 +160,68 @@ describe('OrderDetailPage', () => {
     release();
   });
 
+  it('says which action is in progress while it is in flight', async () => {
+    let release: () => void = () => undefined;
+    server.use(
+      http.post(`*/api/orders/${ORDER_ID}/refund`, async () => {
+        await new Promise<void>((resolve) => (release = resolve));
+        return HttpResponse.json(current);
+      }),
+    );
+    const user = renderDetail(paidOrder());
+    await user.click(await screen.findByRole('button', { name: /refund order/i }));
+
+    expect((await within(statusRegion()).findByRole('status')).textContent).toMatch(/refunding/i);
+    release();
+  });
+
+  it('keeps showing the order when a background refresh fails', async () => {
+    renderDetail(paidOrder());
+    await screen.findByRole('heading', { name: /order 6f1c2a4e/i });
+    server.use(
+      http.get(`*/api/orders/${ORDER_ID}`, () =>
+        HttpResponse.json({ error: { code: 'INTERNAL_ERROR', message: 'x' } }, { status: 500 }),
+      ),
+    );
+
+    await queryClient.refetchQueries();
+    expect((await screen.findByRole('alert')).textContent).toMatch(/could not refresh/i);
+    expect(screen.getByRole('heading', { name: /order 6f1c2a4e/i })).toBeTruthy();
+    expect(refundButton()).toBeTruthy();
+  });
+
+  it('offers no retry when a refresh fails with an error retrying cannot fix (404)', async () => {
+    renderDetail(paidOrder());
+    await screen.findByRole('heading', { name: /order 6f1c2a4e/i });
+    server.use(
+      http.get(`*/api/orders/${ORDER_ID}`, () =>
+        HttpResponse.json({ error: { code: 'ORDER_NOT_FOUND', message: 'x' } }, { status: 404 }),
+      ),
+    );
+
+    await queryClient.refetchQueries();
+
+    expect((await screen.findByRole('alert')).textContent).toMatch(/could not refresh/i);
+    expect(screen.queryByRole('button', { name: /try again/i })).toBeNull();
+  });
+
+  it('offers to try again after the order fails to load', async () => {
+    let failing = true;
+    server.use(
+      http.get(`*/api/orders/${ORDER_ID}`, () =>
+        failing
+          ? HttpResponse.json({ error: { code: 'INTERNAL_ERROR', message: 'x' } }, { status: 500 })
+          : HttpResponse.json(current),
+      ),
+    );
+    const user = renderDetail(pendingOrder());
+    await screen.findByRole('alert');
+
+    failing = false;
+    await user.click(screen.getByRole('button', { name: /try again/i }));
+    expect(await screen.findByRole('heading', { name: /order 6f1c2a4e/i })).toBeTruthy();
+  });
+
   it('[R-REF-1] a paid order offers only a refund, which shows the refunded state', async () => {
     const user = renderDetail(paidOrder());
     await user.click(await screen.findByRole('button', { name: /refund order/i }));
@@ -217,6 +280,53 @@ describe('OrderDetailPage', () => {
     expect(screen.queryByRole('timer')).toBeNull();
     expect(payButton()).toBeNull();
     expect(refundButton()).toBeNull();
+  });
+
+  it('an overdue order the worker has not expired yet shows as expired, without actions', async () => {
+    renderDetail({ ...baseOrder, expiresAt: new Date(Date.now() - 1_000).toISOString(), allowedActions: [] });
+
+    await screen.findByRole('heading', { name: /order 6f1c2a4e/i });
+    const status = statusRegion();
+    expect(within(status).getByText(/^expired$/i, { selector: '[data-badge="payment"]' })).toBeTruthy();
+    expect(within(status).getByText(/^cancelled$/i, { selector: '[data-badge="order"]' })).toBeTruthy();
+    expect(within(status).getByText(/payment window closed/i)).toBeTruthy();
+    expect(payButton()).toBeNull();
+    expect(screen.queryByRole('timer')).toBeNull();
+  });
+
+  it('item lines show the price excl. VAT; discount, VAT and total only in the totals', async () => {
+    renderDetail(pendingOrder());
+    const items = await screen.findByRole('region', { name: /^items$/i });
+    const chair = within(items).getAllByRole('listitem')[0]!;
+    expect(chair.textContent).toMatch(/£99\.98$/);
+    expect(chair.textContent).not.toMatch(/£107\.98/);
+  });
+
+  it('lists payment attempts newest first in a collapsible block', async () => {
+    const attempt = (n: number, outcome: 'succeeded' | 'failed', createdAt: string) => ({
+      id: `a1e1b1c1-0000-4000-8000-00000000000${n}`,
+      outcome,
+      failureReason: outcome === 'failed' ? 'Simulated payment failure' : null,
+      createdAt,
+    });
+    renderDetail(
+      paidOrder({
+        paymentAttempts: [
+          attempt(1, 'failed', '2026-12-05T12:00:30.000Z'),
+          attempt(2, 'succeeded', '2026-12-05T12:01:00.000Z'),
+        ],
+      }),
+    );
+
+    const region = await screen.findByRole('region', { name: /payment attempts/i });
+    const items = within(region).getAllByRole('listitem');
+    expect(items.map((li) => li.textContent)).toEqual([
+      expect.stringMatching(/^Succeeded/),
+      expect.stringMatching(/^Failed/),
+    ]);
+    const details = region.querySelector('details');
+    expect(details?.open).toBe(true);
+    expect(within(details!.querySelector('summary')!).getByText(/2 attempts/i)).toBeTruthy();
   });
 
   it('[R-PAY-4] a late payment rejected with ORDER_EXPIRED explains it and reloads the expired order', async () => {
@@ -278,7 +388,7 @@ describe('OrderDetailPage with a malformed id', () => {
   it('shows "not found" without calling the API', async () => {
     const requested: string[] = [];
     server.events.on('request:start', ({ request }) => void requested.push(request.url));
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
     render(
       <QueryClientProvider client={client}>
         <OrderDetailPage orderId="abc" />

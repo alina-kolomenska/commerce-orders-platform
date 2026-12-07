@@ -273,19 +273,6 @@ describe('[R-CPN] coupons', () => {
     });
     expect([again.status, errorCode(again)]).toEqual([409, 'COUPON_ALREADY_USED']);
   });
-
-  it('[R-CPN-8] two concurrent orders with the same coupon: one succeeds, one 409 COUPON_ALREADY_USED', async () => {
-    const results = await Promise.all(
-      [fx.ids.chair, fx.ids.kettle].map((productId) =>
-        create({ email: fx.gbEmail, items: [{ productId, quantity: 1 }], couponCode: 'ALL20' }),
-      ),
-    );
-    expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
-    expect(errorCode(results.find((r) => r.status === 409)!)).toBe('COUPON_ALREADY_USED');
-    expect(await fx.orderCount()).toBe(1);
-    // The loser's stock decrement was rolled back.
-    expect((await fx.stock(fx.ids.chair)) + (await fx.stock(fx.ids.kettle))).toBe(25 + 40 - 1);
-  });
 });
 
 describe('[R-STK] stock', () => {

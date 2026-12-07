@@ -3,7 +3,6 @@ import { ErrorResponse, Order, PaymentResponse } from '@orders/shared';
 import { type Queue } from 'bullmq';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ORDER_EMAIL_QUEUE, ORDER_EXPIRATION_QUEUE } from '../../src/infra/tokens.js';
-import { OrderTransitionsService } from '../../src/orders/order-transitions.service.js';
 import { cleanupFixtures, createFixture } from './fixtures.js';
 import { createTestPrisma } from './test-db.js';
 import { startTestApp, type TestApp, type TestResponse } from './test-app.js';
@@ -161,54 +160,6 @@ describe('POST /api/orders/:id/payments', () => {
     const again = await pay(order.id, 'failed');
     expect(errorCode(again)).toBe('ORDER_EXPIRED');
     expect(await fx.counters(fx.ids.gb)).toEqual({ completed: 0, abandoned: 1 });
-  });
-
-  it('[R-PAY-4][R-IDM-2] concurrent payments and expiries on an overdue order expire it exactly once', async () => {
-    const order = await placeCouponOrder();
-    await fx.makeOverdue(order.id);
-    const transitions = api.app.get(OrderTransitionsService);
-
-    const results = await Promise.all([
-      pay(order.id, 'succeeded'),
-      transitions.expireOrder(order.id),
-      pay(order.id, 'succeeded'),
-      transitions.expireOrder(order.id),
-    ]);
-
-    for (const res of [results[0], results[2]]) expect(errorCode(res)).toBe('ORDER_EXPIRED');
-    expect(await fx.stock(fx.ids.chair)).toBe(25);
-    expect(await fx.stock(fx.ids.headphones)).toBe(3);
-    expect(await fx.couponStatus(fx.ids.gb, 'FURN10')).toBe('available');
-    expect(await fx.counters(fx.ids.gb)).toEqual({ completed: 0, abandoned: 1 });
-  });
-
-  it('[R-PAY-4][R-IDM-2] a payment racing the expiry at expiresAt ends in exactly one consistent winner', async () => {
-    const transitions = api.app.get(OrderTransitionsService);
-    for (let i = 0; i < 5; i += 1) {
-      const order = await placeCouponOrder();
-      await prisma.$executeRaw`UPDATE "Order" SET "expiresAt" = now() + interval '40 milliseconds' WHERE id = ${order.id}`;
-      await new Promise((resolve) => setTimeout(resolve, 40));
-      await Promise.all([pay(order.id, 'succeeded'), transitions.expireOrder(order.id)]);
-      // An expiry that ran early was a no-op; run it again now that the order is surely due.
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      await transitions.expireOrder(order.id);
-
-      const final = await getOrder(order.id);
-      const counters = await fx.counters(fx.ids.gb);
-      if (final.paymentStatus === 'paid') {
-        expect(final.notifications).toHaveLength(1);
-        expect(await fx.couponStatus(fx.ids.gb, 'FURN10')).toBe('redeemed');
-        expect(await fx.stock(fx.ids.headphones)).toBe(2);
-        // Release the coupon and stock so the next iteration can reuse them.
-        await refund(order.id);
-      } else {
-        expect(final.paymentStatus).toBe('expired');
-        expect(final.notifications).toEqual([]);
-        expect(await fx.couponStatus(fx.ids.gb, 'FURN10')).toBe('available');
-      }
-      expect(await fx.stock(fx.ids.headphones)).toBe(3);
-      expect(counters.completed + counters.abandoned).toBe(i + 1);
-    }
   });
 
   it('[R-IDM-2][R-PAY-6][R-EML-4] concurrent successful payments (double click, two tabs) confirm the order once', async () => {

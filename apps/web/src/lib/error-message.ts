@@ -62,3 +62,7 @@ export function errorMessage(error: unknown, productNames: ProductNames = new Ma
       return error.message || 'Something went wrong. Please try again.';
   }
 }
+
+/** A 4xx (bad id, missing order) answers the same on retry; network and server errors may not. */
+export const isRetryable = (error: unknown): boolean =>
+  !(error instanceof ApiError && error.status >= 400 && error.status < 500);

@@ -20,8 +20,9 @@ export function App() {
 
   return (
     <div className="min-h-dvh bg-stone-50 text-stone-900">
-      <nav aria-label="Main" className="bg-stone-900 text-stone-100">
-        <div className="mx-auto flex max-w-6xl items-center gap-1 px-4 py-2 sm:px-6">
+      {/* Fixed height (h-12): PageHeader sticks right below it at top-12. */}
+      <nav aria-label="Main" className="sticky top-0 z-40 h-12 bg-stone-900 text-stone-100">
+        <div className="mx-auto flex h-full max-w-6xl items-center gap-1 px-4 sm:px-6">
           <span className="mr-3 text-sm font-semibold tracking-tight">Orders demo</span>
           {NAV.map((item) => (
             <Link

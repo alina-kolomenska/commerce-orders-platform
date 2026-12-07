@@ -15,6 +15,8 @@ interface Props {
   quote: OrderQuote | undefined;
   quoteLoading: boolean;
   previewError: string | null;
+  /** Why the applied coupon was rejected; the quote shown is then without it. */
+  couponError: string | null;
   submitError: string | null;
   appliedCoupon: string | undefined;
   canPlaceOrder: boolean;
@@ -50,7 +52,7 @@ export function CartPanel(props: Props) {
                 <li key={productId} className="flex items-center justify-between gap-3 py-2.5">
                   <div className="min-w-0">
                     <p className="truncate text-sm text-stone-900">{name}</p>
-                    {priced && quote && (
+                    {priced && quote && quantity > 1 && (
                       <p className="text-xs text-stone-500 tabular-nums">
                         {formatMinor(priced.unitPriceMinor, quote.currency)} each
                       </p>
@@ -64,7 +66,8 @@ export function CartPanel(props: Props) {
                       onChange={(q) => props.onQuantityChange(productId, q)}
                     />
                     <span className="w-20 text-right text-sm tabular-nums text-stone-900">
-                      {priced && quote ? formatMinor(priced.totalMinor, quote.currency) : '—'}
+                      {/* Excl. VAT and before discount; discount, VAT and total are in the summary below. */}
+                      {priced && quote ? formatMinor(priced.subtotalMinor, quote.currency) : '—'}
                     </span>
                   </div>
                 </li>
@@ -99,9 +102,22 @@ export function CartPanel(props: Props) {
               </button>
             </div>
             {appliedCoupon && (
-              <p className="mt-2 flex items-center gap-2 text-xs text-stone-600">
-                Applied:{' '}
-                <span className="font-mono font-medium text-stone-900">{appliedCoupon.toUpperCase()}</span>
+              <p
+                className={`mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs ${props.couponError ? 'text-amber-800' : 'text-stone-600'}`}
+              >
+                {props.couponError ? (
+                  <span>
+                    <span className="font-mono font-medium">{appliedCoupon.toUpperCase()}</span> not applied:{' '}
+                    {props.couponError}
+                  </span>
+                ) : (
+                  <>
+                    Applied:{' '}
+                    <span className="font-mono font-medium text-stone-900">
+                      {appliedCoupon.toUpperCase()}
+                    </span>
+                  </>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -121,7 +137,11 @@ export function CartPanel(props: Props) {
               <Totals totals={quote} />
             ) : (
               <p className="text-sm text-stone-500">
-                {props.quoteLoading ? 'Calculating…' : 'Enter a customer email to see totals.'}
+                {props.quoteLoading
+                  ? 'Calculating…'
+                  : props.previewError
+                    ? 'Totals appear once the problem below is fixed.'
+                    : 'Enter a customer email to see totals.'}
               </p>
             )}
           </div>

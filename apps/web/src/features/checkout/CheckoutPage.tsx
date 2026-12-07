@@ -1,5 +1,8 @@
 import { CreateOrderRequest, type Currency } from '@orders/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PageHeader } from '../../components/PageHeader.js';
+import { QueryError } from '../../components/QueryError.js';
+import { ApiError } from '../../lib/api.js';
 import { errorMessage } from '../../lib/error-message.js';
 import { formatMinor } from '../../lib/format-minor.js';
 import { useCreateOrder, useOrderPreview, useProducts } from '../../lib/queries.js';
@@ -19,7 +22,8 @@ export function CheckoutPage() {
   const debouncedEmail = useDebouncedValue(email, 250);
   // R-IDM-1: one key per submitted request, reused on retry so a lost response cannot create a second order.
   const submission = useRef<{ request: string; key: string } | null>(null);
-  // Below lg the cart is a slide-in panel opened from the bottom bar; from lg up it is the sticky sidebar.
+  // Below lg the cart is a slide-in panel opened from the bottom bar; from lg up it is the sticky sidebar,
+  // pinned below the sticky nav (3rem) and page header (4.75rem) plus a 1.5rem gap.
   const [cartOpen, setCartOpen] = useState(false);
   const cartToggle = useRef<HTMLButtonElement>(null);
   const cartClose = useRef<HTMLButtonElement>(null);
@@ -63,9 +67,36 @@ export function CheckoutPage() {
   }, [cart, debouncedEmail, appliedCoupon]);
 
   const preview = useOrderPreview(request);
+  // A rejected coupon (any COUPON_* error) is shown as "not applied" and the order is quoted and placed
+  // without it; the coupon query keeps running, so it applies again once the cart makes it eligible.
+  const couponError =
+    request?.couponCode !== undefined &&
+    preview.error instanceof ApiError &&
+    preview.error.code.startsWith('COUPON_')
+      ? errorMessage(preview.error)
+      : null;
+  // The last settled verdict on the coupon, kept while a changed cart is re-quoted so the note and the
+  // coupon-less totals don't flash. Updated during render (React's "adjust state on change" pattern).
+  const [rejection, setRejection] = useState<{ code: string; message: string } | null>(null);
+  if (!preview.isFetching) {
+    const settled =
+      couponError && request?.couponCode ? { code: request.couponCode, message: couponError } : null;
+    if (settled?.code !== rejection?.code || settled?.message !== rejection?.message) setRejection(settled);
+  }
+  const stillRejected = preview.isFetching && rejection !== null && rejection.code === request?.couponCode;
+  const couponMessage = couponError ?? (stillRejected ? rejection.message : null);
+  const couponRejected = couponMessage !== null;
+  const requestWithoutCoupon = useMemo(() => {
+    if (!couponRejected || !request) return null;
+    const { couponCode: _rejected, ...rest } = request;
+    return rest;
+  }, [couponRejected, request]);
+  const fallbackPreview = useOrderPreview(requestWithoutCoupon);
+  const activeRequest = couponRejected ? requestWithoutCoupon : request;
+  const activePreview = couponRejected ? fallbackPreview : preview;
   // The request uses the debounced email: block submitting until it matches what the user sees.
   const emailSettled = email === debouncedEmail;
-  const quote = request && !preview.isError ? preview.data : undefined;
+  const quote = activeRequest && !activePreview.isError ? activePreview.data : undefined;
   // The customer profile decides the currency (R-CUS-3); the toggle only applies before a quote exists.
   const currency = quote?.currency ?? selectedCurrency;
   const products = useProducts(currency);
@@ -95,16 +126,17 @@ export function CheckoutPage() {
     ...(quote ? [formatMinor(quote.totalMinor, quote.currency)] : []),
   ].join(' · ');
 
-  const canPlaceOrder = request !== null && emailSettled && quote !== undefined && !preview.isPlaceholderData;
+  const canPlaceOrder =
+    activeRequest !== null && emailSettled && quote !== undefined && !activePreview.isPlaceholderData;
 
   const placeOrder = () => {
-    if (!request || !canPlaceOrder) return;
-    const serialised = JSON.stringify(request);
+    if (!activeRequest || !canPlaceOrder) return;
+    const serialised = JSON.stringify(activeRequest);
     if (submission.current?.request !== serialised) {
       submission.current = { request: serialised, key: crypto.randomUUID() };
     }
     createOrder.mutate(
-      { request, idempotencyKey: submission.current.key },
+      { request: activeRequest, idempotencyKey: submission.current.key },
       {
         onSuccess: () => {
           submission.current = null;
@@ -117,13 +149,12 @@ export function CheckoutPage() {
 
   return (
     <div>
-      <header inert={cartOpen} className="border-b border-stone-200 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight">Checkout</h1>
-            <p className="text-xs text-stone-500">Pick a customer, fill the cart and place an order.</p>
-          </div>
-          <div className="flex shrink-0 items-center gap-2 text-xs">
+      <PageHeader
+        inert={cartOpen}
+        title="Checkout"
+        description="Pick a customer, fill the cart and place an order."
+        actions={
+          <>
             <span className="whitespace-nowrap text-stone-500">Prices in</span>
             <div className="flex rounded-lg border border-stone-300 p-0.5" role="group" aria-label="Currency">
               {CURRENCIES.map((c) => (
@@ -142,9 +173,9 @@ export function CheckoutPage() {
                 </button>
               ))}
             </div>
-          </div>
-        </div>
-      </header>
+          </>
+        }
+      />
 
       <main className="mx-auto grid max-w-6xl gap-6 px-4 pt-6 pb-24 sm:px-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:pb-6">
         <div inert={cartOpen} className="space-y-6">
@@ -164,9 +195,7 @@ export function CheckoutPage() {
             {products.isPending ? (
               <p className="text-sm text-stone-500">Loading products…</p>
             ) : products.isError ? (
-              <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800">
-                {errorMessage(products.error)}
-              </p>
+              <QueryError message={errorMessage(products.error)} onRetry={() => void products.refetch()} />
             ) : products.data.length === 0 ? (
               <p className="text-sm text-stone-500">No products yet. Run `pnpm db:seed`.</p>
             ) : (
@@ -196,7 +225,7 @@ export function CheckoutPage() {
           ref={cartPanel}
           aria-label="Cart"
           data-state={cartOpen ? 'open' : 'closed'}
-          className={`fixed inset-y-0 right-0 z-50 w-full max-w-sm space-y-4 overflow-y-auto overscroll-contain bg-stone-50 p-4 shadow-2xl transition-[transform,visibility] duration-200 ease-out motion-reduce:transition-none lg:visible lg:sticky lg:top-6 lg:right-auto lg:bottom-auto lg:z-auto lg:w-auto lg:max-w-none lg:translate-x-0 lg:self-start lg:overflow-visible lg:bg-transparent lg:p-0 lg:shadow-none ${
+          className={`fixed inset-y-0 right-0 z-50 w-full max-w-sm space-y-4 overflow-y-auto overscroll-contain bg-stone-50 p-4 shadow-2xl transition-[transform,visibility] duration-200 ease-out motion-reduce:transition-none lg:visible lg:sticky lg:top-[9.25rem] lg:right-auto lg:bottom-auto lg:z-auto lg:w-auto lg:max-w-none lg:translate-x-0 lg:self-start lg:overflow-visible lg:bg-transparent lg:p-0 lg:shadow-none ${
             cartOpen ? 'visible translate-x-0' : 'invisible translate-x-full'
           }`}
         >
@@ -218,8 +247,11 @@ export function CheckoutPage() {
           <CartPanel
             lines={cartLines}
             quote={quote}
-            quoteLoading={preview.isFetching}
-            previewError={request && preview.isError ? errorMessage(preview.error, productNames) : null}
+            quoteLoading={activePreview.isFetching}
+            previewError={
+              activeRequest && activePreview.isError ? errorMessage(activePreview.error, productNames) : null
+            }
+            couponError={couponMessage}
             submitError={createOrder.isError ? errorMessage(createOrder.error, productNames) : null}
             appliedCoupon={appliedCoupon}
             canPlaceOrder={canPlaceOrder}

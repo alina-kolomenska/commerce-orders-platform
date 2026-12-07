@@ -34,11 +34,11 @@ export function OrderConfirmation({ order, onNewOrder }: { order: Order; onNewOr
       <ul className="mt-4 divide-y divide-emerald-200/70 text-sm">
         {order.lines.map((line) => (
           <li key={line.productId} className="flex justify-between gap-3 py-1.5">
-            <span className="text-stone-700">
+            <span className="min-w-0 text-stone-700">
               {line.quantity} × {line.productName}
             </span>
-            <span className="tabular-nums text-stone-900">
-              {formatMinor(line.totalMinor, order.currency)}
+            <span className="shrink-0 tabular-nums text-stone-900">
+              {formatMinor(line.subtotalMinor, order.currency)}
             </span>
           </li>
         ))}

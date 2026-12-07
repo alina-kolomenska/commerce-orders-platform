@@ -57,7 +57,7 @@ export class OrdersService {
       throw validationExceptionFactory([{ message: 'Invalid cursor', path: ['cursor'] }]);
     }
     const where: Prisma.OrderWhereInput = {
-      customerEmail: query.email,
+      ...(query.email !== undefined && { customerEmail: { contains: escapeLike(query.email) } }),
       paymentStatus: query.paymentStatus,
       ...(cursor && {
         OR: [{ createdAt: { lt: cursor.createdAt } }, { createdAt: cursor.createdAt, id: { lt: cursor.id } }],
@@ -235,4 +235,9 @@ export class OrdersService {
 
     return { orderId: order.id, expiresAt: clock.expiresAt };
   }
+}
+
+/** R-MGT-1: Prisma passes `contains` through to LIKE unescaped, so %, _ and backslash must match literally. */
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
 }

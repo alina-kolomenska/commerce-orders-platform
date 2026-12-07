@@ -119,6 +119,41 @@ describe('GET /api/orders', () => {
     expect(ListOrdersResponse.parse(res.body).items.map((o) => o.id)).toEqual([order.id]);
   });
 
+  it('[R-MGT-1] filters by any part of the email, case-insensitively', async () => {
+    const gb = await placeOrder(fx.gbEmail, fx.ids.chair);
+    await placeOrder(fx.ieEmail, fx.ids.lock);
+    // "GB-<suffix>" (the GB and IE fixture emails share the suffix), upper-cased and padded.
+    const part = fx.gbEmail.slice(0, 11).toUpperCase();
+
+    const res = await api.request('GET', `/api/orders?email=${encodeURIComponent(` ${part} `)}`);
+    expect(res.status).toBe(200);
+    expect(ListOrdersResponse.parse(res.body).items.map((o) => o.id)).toEqual([gb.id]);
+  });
+
+  it('[R-MGT-1] treats percent, underscore and backslash in the email filter literally', async () => {
+    await placeOrder(fx.gbEmail, fx.ids.chair);
+    // "gb_<suffix>" would match "gb-<suffix>" if _ were a single-character wildcard.
+    const underscore = `gb_${fx.gbEmail.slice(3, 11)}`;
+    for (const filter of ['%', underscore, '\\']) {
+      const res = await api.request('GET', `/api/orders?email=${encodeURIComponent(filter)}`);
+      expect(res.status, filter).toBe(200);
+      expect(ListOrdersResponse.parse(res.body).items, filter).toEqual([]);
+    }
+  });
+
+  it('[R-MGT-1] finds an email that really contains percent, underscore and backslash', async () => {
+    const order = await placeOrder(fx.gbEmail, fx.ids.chair);
+    // Only the order's email snapshot is searched; give it the special characters directly.
+    const suffix = fx.gbEmail.slice(3, 11);
+    await prisma.order.update({
+      where: { id: order.id },
+      data: { customerEmail: `a%b_c\\d-${suffix}@example.co.uk` },
+    });
+
+    const res = await api.request('GET', `/api/orders?email=${encodeURIComponent(`%b_c\\d-${suffix}`)}`);
+    expect(ListOrdersResponse.parse(res.body).items.map((o) => o.id)).toEqual([order.id]);
+  });
+
   it('[R-MGT-1] rejects a malformed cursor, status or limit with 400 VALIDATION_ERROR', async () => {
     for (const query of ['cursor=garbage', 'paymentStatus=unknown', 'limit=0', 'limit=101']) {
       const res = await api.request('GET', `/api/orders?${query}`);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ErrorResponse } from './errors.js';
-import { CreateOrderRequest, Order } from './orders.js';
+import { CreateOrderRequest, ListOrdersQuery, Order } from './orders.js';
 
 const validItem = { productId: 'prod_chair', quantity: 1 };
 
@@ -58,6 +58,17 @@ describe('Order', () => {
   it('[R-PRC-4] rejects fractional money amounts', () => {
     const result = Order.shape.totalMinor.safeParse(10.5);
     expect(result.success).toBe(false);
+  });
+});
+
+describe('ListOrdersQuery (R-MGT-1)', () => {
+  it('[R-MGT-1] accepts part of an email, trimmed and lower-cased', () => {
+    expect(ListOrdersQuery.parse({ email: '  ALI ' }).email).toBe('ali');
+  });
+
+  it('[R-MGT-1] rejects an empty or over-long email filter', () => {
+    expect(ListOrdersQuery.safeParse({ email: '   ' }).success).toBe(false);
+    expect(ListOrdersQuery.safeParse({ email: 'a'.repeat(255) }).success).toBe(false);
   });
 });
 

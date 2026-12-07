@@ -14,7 +14,9 @@ const createRequests: { key: string | null; body: unknown }[] = [];
 const server = setupServer(
   http.get('*/api/products', () => HttpResponse.json(products)),
   http.post('*/api/orders/preview', async ({ request }) => {
-    previewBodies.push(await request.json());
+    // Reserve the slot before awaiting the body, so previewBodies keeps request order under load.
+    const slot = previewBodies.push(undefined) - 1;
+    previewBodies[slot] = await request.json();
     return HttpResponse.json(quote);
   }),
   http.post('*/api/orders', async ({ request }) => {
@@ -62,6 +64,23 @@ async function waitForQuote() {
 }
 
 describe('CheckoutPage', () => {
+  it('offers to try again when the catalogue fails to load', async () => {
+    let failing = true;
+    server.use(
+      http.get('*/api/products', () =>
+        failing
+          ? HttpResponse.json({ error: { code: 'INTERNAL_ERROR', message: 'x' } }, { status: 500 })
+          : HttpResponse.json(products),
+      ),
+    );
+    const user = renderCheckout();
+    await screen.findByRole('alert');
+
+    failing = false;
+    await user.click(screen.getByRole('button', { name: /try again/i }));
+    expect(await screen.findByRole('article', { name: 'Ergonomic Office Chair' })).toBeTruthy();
+  });
+
   it('[R-CUR-2] shows catalogue prices excl. VAT and marks products not sold in the currency', async () => {
     renderCheckout();
     const chair = await screen.findByRole('article', { name: 'Ergonomic Office Chair' });
@@ -182,6 +201,145 @@ describe('CheckoutPage', () => {
     await user.click(screen.getByRole('button', { name: /place order/i }));
 
     expect((await screen.findByRole('alert')).textContent).toMatch(/Wireless Headphones.*only 0 left/i);
+  });
+
+  it('cart lines show the price excl. VAT; discount, VAT and total only in the summary', async () => {
+    const user = renderCheckout();
+    await fillCart(user);
+    await waitForQuote();
+
+    const lines = within(screen.getByRole('region', { name: /order summary/i })).getAllByRole('listitem');
+    // Chair 2 × £49.99 and headphones 1 × £129.99 (server subtotals), not the VAT-inclusive line totals.
+    expect(lines[0]!.textContent).toMatch(/£99\.98/);
+    expect(lines[0]!.textContent).toMatch(/£49\.99 each/);
+    expect(lines[0]!.textContent).not.toMatch(/£107\.98/);
+    expect(lines[1]!.textContent).toMatch(/£129\.99/);
+    expect(lines[1]!.textContent).not.toMatch(/each|£155\.99/);
+  });
+
+  it('[R-CPN-5][R-CPN-3] a rejected coupon is marked not applied, and the full price can still be ordered', async () => {
+    const withoutCoupon = {
+      ...quote,
+      coupon: null,
+      discountMinor: 0,
+      netMinor: 22997,
+      vatMinor: 4600,
+      totalMinor: 27597,
+    };
+    server.use(
+      http.post('*/api/orders/preview', async ({ request }) => {
+        const body = (await request.json()) as { couponCode?: string };
+        previewBodies.push(body);
+        return body.couponCode
+          ? HttpResponse.json(
+              {
+                error: {
+                  code: 'COUPON_NOT_APPLICABLE',
+                  message: 'Coupon does not apply',
+                  details: { category: 'furniture' },
+                },
+              },
+              { status: 422 },
+            )
+          : HttpResponse.json(withoutCoupon);
+      }),
+    );
+    const user = renderCheckout();
+    await fillCart(user);
+
+    const summary = screen.getByRole('region', { name: /order summary/i });
+    expect(await within(summary).findByText('£275.97')).toBeTruthy();
+    const couponNote = within(summary)
+      .getByText(/not applied/i)
+      .closest('p')!;
+    expect(couponNote.textContent).toMatch(/FURN10 not applied: .*only applies to furniture/i);
+    expect(within(summary).queryByRole('alert')).toBeNull();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /place order/i }).hasAttribute('disabled')).toBe(false),
+    );
+
+    await user.click(screen.getByRole('button', { name: /place order/i }));
+    await waitFor(() => expect(createRequests).toHaveLength(1));
+    expect(createRequests[0]!.body).not.toHaveProperty('couponCode');
+  });
+
+  it('keeps a rejected coupon marked "not applied" while the preview for a changed cart is loading', async () => {
+    let hold: Promise<void> | null = null;
+    let release: () => void = () => undefined;
+    let heldRequests = 0;
+    server.use(
+      http.post('*/api/orders/preview', async ({ request }) => {
+        const body = (await request.json()) as { couponCode?: string };
+        if (!body.couponCode) return HttpResponse.json(quote);
+        if (hold) {
+          heldRequests += 1;
+          await hold;
+        }
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'COUPON_NOT_APPLICABLE',
+              message: 'Coupon does not apply',
+              details: { category: 'furniture' },
+            },
+          },
+          { status: 422 },
+        );
+      }),
+    );
+    const user = renderCheckout();
+    await user.click(screen.getByRole('button', { name: /alice/i }));
+    const headphones = await screen.findByRole('article', { name: 'Wireless Headphones' });
+    await user.click(within(headphones).getByRole('button', { name: /add to cart/i }));
+    await user.type(screen.getByLabelText(/coupon code/i), 'furn10');
+    await user.click(screen.getByRole('button', { name: /apply/i }));
+    const summary = screen.getByRole('region', { name: /order summary/i });
+    expect(await within(summary).findByText(/not applied/i)).toBeTruthy();
+
+    hold = new Promise<void>((resolve) => (release = resolve));
+    await user.click(within(headphones).getByRole('button', { name: /increase quantity/i }));
+    await waitFor(() => expect(heldRequests).toBe(1));
+
+    expect(within(summary).getByText(/not applied/i)).toBeTruthy();
+    expect(within(summary).queryByText(/^Applied:/)).toBeNull();
+    expect(within(summary).queryByText(/calculating/i)).toBeNull();
+    release();
+  });
+
+  it('[R-CPN-5] a rejected category coupon applies again once an eligible product is added', async () => {
+    server.use(
+      http.post('*/api/orders/preview', async ({ request }) => {
+        const body = (await request.json()) as { couponCode?: string; items: { productId: string }[] };
+        const hasFurniture = body.items.some((i) => i.productId === 'prod_chair');
+        if (body.couponCode && !hasFurniture)
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'COUPON_NOT_APPLICABLE',
+                message: 'Coupon does not apply',
+                details: { category: 'furniture' },
+              },
+            },
+            { status: 422 },
+          );
+        return HttpResponse.json(quote);
+      }),
+    );
+    const user = renderCheckout();
+    await user.click(screen.getByRole('button', { name: /alice/i }));
+    const headphones = await screen.findByRole('article', { name: 'Wireless Headphones' });
+    await user.click(within(headphones).getByRole('button', { name: /add to cart/i }));
+    await user.type(screen.getByLabelText(/coupon code/i), 'furn10');
+    await user.click(screen.getByRole('button', { name: /apply/i }));
+    const summary = screen.getByRole('region', { name: /order summary/i });
+    expect(await within(summary).findByText(/not applied/i)).toBeTruthy();
+
+    const chair = screen.getByRole('article', { name: 'Ergonomic Office Chair' });
+    await user.click(within(chair).getByRole('button', { name: /add to cart/i }));
+
+    await waitFor(() => expect(within(summary).queryByText(/not applied/i)).toBeNull());
+    expect(within(summary).getByText(/^Applied:/)).toBeTruthy();
+    expect(await within(summary).findByText('£263.97')).toBeTruthy();
   });
 
   it('[R-CUS-2] shows the preview error when the email is not a known customer', async () => {
