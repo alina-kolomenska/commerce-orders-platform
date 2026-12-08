@@ -220,7 +220,8 @@ The full list is in the spec, marked **(A)**. The main ones:
 
 ## Trying it in the UI
 
-Seeded customers (pick one with the buttons at the top of Checkout):
+Seeded customers (pick one with the buttons at the top of Checkout; their coupons appear as pills under
+the coupon field: click one to fill in the code, then **Apply**):
 
 - **Alice Turner** `alice@example.co.uk` (GB, GBP, 20% VAT). Coupons: `WELCOME10` (10%, all products),
   `FURN10` (10% furniture), `ELEC20` (20% electronics), `FREEBIE100` (100%), `SUMMER15` (expired).
@@ -243,17 +244,23 @@ Scenarios:
 3. **Payment failure and retry:** place the order, open it (**Pay or view order**), click **Simulate failed
    payment**. The attempt is recorded and the order stays payable. Then click **Simulate successful payment**.
 4. **Email retries:** with `.env.example`'s `EMAIL_SIMULATION_MODE=fail-first-n` and `EMAIL_FAIL_FIRST_N=1`,
-   the confirmation email shows `retrying` with the last error, then `sent` about 2 s later. With
-   `always-fail` it ends `failed` after 5 attempts; with `success` it sends at once. Restart `pnpm dev` after
-   changing `.env`.
+   the confirmation email shows `retrying` with the last error, then `sent` about 2 s later, with the
+   failure kept as "Earlier attempt failed". With `always-fail` it ends `failed` after 5 attempts (about
+   30 s); with `success` it sends at once. Restart `pnpm dev` after changing `.env`.
 5. **Refund:** on a paid order, **Refund order** restores stock and makes the coupon available again.
    `completedOrdersCount` is not decremented (R-PAY-7).
 6. **Expiry:** leave an order unpaid. When the countdown reaches zero, the page shows it as `expired` at
-   once, and the worker records the expiry (releasing stock and coupon) within about a second, even with the
-   browser closed. To try this quickly, set `ORDER_PAYMENT_TTL_MS=60000` in
-   `.env` and restart.
+   once, and the worker records the expiry (releasing stock and coupon) within a few seconds, even with the
+   browser closed. To try this quickly, set `ORDER_PAYMENT_TTL_MS=60000` in `.env` and restart.
 7. **Orders list:** **Orders** in the top bar lists every order, newest first, with filters for any part
    of the customer email (e.g. `ali`) and payment status.
+
+The customer counters (`completedOrdersCount`, `abandonedOrdersCount`) are not shown in the UI. To check
+them after scenarios 3, 5 and 6:
+
+```bash
+docker compose exec postgres psql -U orders -d orders -c 'SELECT email, "completedOrdersCount", "abandonedOrdersCount" FROM "Customer";'
+```
 
 ## Known limitations
 
@@ -264,6 +271,8 @@ Scenarios:
   "not applied" note as the only warning (a product decision; spec §10).
 - Near the deadline the orders list and the order page can briefly disagree on "expired": the list judges by
   the browser clock when it was loaded, the order page by the server's `allowedActions`.
+- The payment status filter uses the stored status. An overdue order the worker has not expired yet is
+  listed under `pending` (shown as expired) and is missing from `expired` until the worker records it.
 - Email delivery is at-least-once, so a crash at the wrong moment can send a duplicate.
 - Optional items from spec §1.1 that were not built: the manual email retry endpoint (a `failed` email stays
   visible), the customer lookup endpoint (checkout uses the server preview instead), and a CI script that

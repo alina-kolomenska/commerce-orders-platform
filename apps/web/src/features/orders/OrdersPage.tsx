@@ -35,10 +35,7 @@ export function OrdersPage() {
 
   return (
     <>
-      <PageHeader
-        title="Orders"
-        description="Newest first. Open an order to pay, refund or follow its email."
-      />
+      <PageHeader title="Orders" description="Newest first. Open one to pay or refund." />
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <div className="grid gap-3 sm:grid-cols-[16rem_11rem]">
           <div>

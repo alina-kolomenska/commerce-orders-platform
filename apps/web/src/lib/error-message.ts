@@ -49,7 +49,7 @@ export function errorMessage(error: unknown, productNames: ProductNames = new Ma
     case 'ORDER_NOT_FOUND':
       return 'Order not found. It may have been placed against a different database.';
     case 'ORDER_EXPIRED':
-      return 'The 10-minute payment window has closed, so this order expired and its stock and coupon were released.';
+      return 'The payment window has closed, so this order expired and its stock and coupon were released.';
     case 'ORDER_NOT_PAYABLE':
       return 'This order can no longer be paid (it is already paid or refunded).';
     case 'ORDER_NOT_REFUNDABLE':

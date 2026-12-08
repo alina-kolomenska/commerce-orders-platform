@@ -1,5 +1,6 @@
 import { type OrderQuote, type Product } from '@orders/shared';
 import { useState } from 'react';
+import { type DemoCoupon } from '../../lib/demo-customers.js';
 import { formatMinor } from '../../lib/format-minor.js';
 import { maxQuantity, QuantityStepper } from './ProductCard.js';
 import { Totals } from './Totals.js';
@@ -19,6 +20,8 @@ interface Props {
   couponError: string | null;
   submitError: string | null;
   appliedCoupon: string | undefined;
+  /** Seeded coupons of a demo customer; a pill only fills the field, Apply applies it. Empty for other emails. */
+  couponShortcuts: readonly DemoCoupon[];
   canPlaceOrder: boolean;
   placing: boolean;
   onQuantityChange: (productId: string, quantity: number) => void;
@@ -101,6 +104,27 @@ export function CartPanel(props: Props) {
                 Apply
               </button>
             </div>
+            {props.couponShortcuts.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Saved coupons">
+                {props.couponShortcuts.map(({ code, expired }) => (
+                  <button
+                    key={code}
+                    type="button"
+                    aria-pressed={couponInput.trim().toUpperCase() === code}
+                    onClick={() => setCouponInput(code)}
+                    className={`rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900 ${
+                      couponInput.trim().toUpperCase() === code
+                        ? 'border-stone-900 bg-stone-900 text-white'
+                        : 'border-stone-300 bg-white text-stone-700 hover:border-stone-500'
+                    }`}
+                  >
+                    {code}
+                    {expired && ' '}
+                    {expired && <span className="font-normal opacity-70">(expired)</span>}
+                  </button>
+                ))}
+              </div>
+            )}
             {appliedCoupon && (
               <p
                 className={`mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs ${props.couponError ? 'text-amber-800' : 'text-stone-600'}`}
@@ -124,7 +148,7 @@ export function CartPanel(props: Props) {
                     setCouponInput('');
                     props.onApplyCoupon(undefined);
                   }}
-                  className="underline underline-offset-2 hover:text-stone-900"
+                  className="underline underline-offset-2 hover:text-stone-900 focus-visible:outline-2 focus-visible:outline-stone-900"
                 >
                   Remove
                 </button>
@@ -163,7 +187,7 @@ export function CartPanel(props: Props) {
         {props.placing ? 'Placing order…' : 'Place order'}
       </button>
       <p className="mt-2 text-center text-[11px] text-stone-500">
-        Totals are calculated by the server. Stock and coupon are reserved for 10 minutes.
+        Totals are calculated by the server. Stock and coupon are reserved until the payment window closes.
       </p>
     </section>
   );

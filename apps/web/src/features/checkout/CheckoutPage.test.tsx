@@ -91,6 +91,32 @@ describe('CheckoutPage', () => {
     expect(within(lock).queryByRole('button', { name: /add to cart/i })).toBeNull();
   });
 
+  it("offers the demo customer's seeded coupons as pills that only fill in the code; Apply applies it", async () => {
+    const user = renderCheckout();
+    await user.click(screen.getByRole('button', { name: /ben clarke/i }));
+    const chair = await screen.findByRole('article', { name: 'Ergonomic Office Chair' });
+    await user.click(within(chair).getByRole('button', { name: /add to cart/i }));
+    expect(screen.queryByRole('group', { name: /saved coupons/i })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: /alice/i }));
+    await user.click(within(chair).getByRole('button', { name: /increase quantity/i }));
+    const headphones = screen.getByRole('article', { name: 'Wireless Headphones' });
+    await user.click(within(headphones).getByRole('button', { name: /add to cart/i }));
+    const pills = screen.getByRole('group', { name: /saved coupons/i });
+    expect(within(pills).getByRole('button', { name: 'SUMMER15 (expired)' })).toBeTruthy();
+    await user.click(within(pills).getByRole('button', { name: 'FURN10' }));
+
+    expect(screen.getByLabelText<HTMLInputElement>(/coupon code/i).value).toBe('FURN10');
+    await waitForQuote();
+    expect(previewBodies.some((b) => (b as { couponCode?: string }).couponCode !== undefined)).toBe(false);
+    expect(screen.queryByText(/applied:/i)).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: /^apply$/i }));
+    await waitFor(() =>
+      expect(previewBodies.at(-1)).toMatchObject({ email: 'alice@example.co.uk', couponCode: 'FURN10' }),
+    );
+  });
+
   it('[R-PRC-5] shows the totals returned by the server preview, sending no prices', async () => {
     const user = renderCheckout();
     await fillCart(user);
@@ -101,6 +127,8 @@ describe('CheckoutPage', () => {
     expect(within(summary).getByText('−£10.00')).toBeTruthy();
     expect(within(summary).getByText(/VAT 20%/)).toBeTruthy();
     expect(within(summary).getByText('£44.00')).toBeTruthy();
+    // ORDER_PAYMENT_TTL_MS is configurable, so the reservation note must not name a fixed length.
+    expect(within(summary).getByText(/reserved until the payment window closes/i)).toBeTruthy();
     expect(previewBodies.at(-1)).toEqual({
       email: 'alice@example.co.uk',
       items: [

@@ -21,7 +21,7 @@ if behaviour must change, update the spec first, then tests, then code.
 - Node.js 24 LTS (`.nvmrc`; root `package.json` `engines.node: ">=24"`), TypeScript `strict`
   (+ `noUncheckedIndexedAccess`), pnpm workspaces, Vitest.
 - API: NestJS, Prisma, PostgreSQL, Redis + BullMQ.
-- Web: React 19, Vite, TanStack Query, Tailwind CSS, shadcn/ui.
+- Web: React 19, Vite, TanStack Query, Tailwind CSS (plain, no component library).
 - Contracts: Zod in `packages/shared`, used by both API validation and web client parsing.
 
 ## Core invariants (never violate; reviewer agent checks these)
@@ -43,7 +43,8 @@ if behaviour must change, update the spec first, then tests, then code.
 - Validate every external input with Zod at the boundary; trust nothing from the client (prices, totals).
 - Errors use the envelope `{ error: { code, message, details? } }` with codes from spec §9.
 - Tests for spec business rules put the rule ID in the name, e.g. `it('[R-STK-1] rejects when stock is
-  insufficient')`. Plumbing tests (config, health checks, wiring) don't need one.
+  insufficient')`. Plumbing tests (config, health checks, wiring) and
+  display-only UI tests (wording, layout) don't need one.
 - No new dependencies without asking the user first.
 - Comments explain *why* (a non-obvious constraint, a spec rule ID, a workaround), never *what* the code
   already says. Keep them to one line where possible; no planning notes or TODOs without an issue.

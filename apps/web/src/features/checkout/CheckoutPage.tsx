@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PageHeader } from '../../components/PageHeader.js';
 import { QueryError } from '../../components/QueryError.js';
 import { ApiError } from '../../lib/api.js';
+import { demoCoupons } from '../../lib/demo-customers.js';
 import { errorMessage } from '../../lib/error-message.js';
 import { formatMinor } from '../../lib/format-minor.js';
 import { useCreateOrder, useOrderPreview, useProducts } from '../../lib/queries.js';
@@ -152,10 +153,11 @@ export function CheckoutPage() {
       <PageHeader
         inert={cartOpen}
         title="Checkout"
-        description="Pick a customer, fill the cart and place an order."
+        description="Pick a customer and place an order."
         actions={
           <>
-            <span className="whitespace-nowrap text-stone-500">Prices in</span>
+            {/* Hidden on phones so this header is as tall as on the other pages; the group keeps its "Currency" label. */}
+            <span className="hidden whitespace-nowrap text-stone-500 sm:inline">Prices in</span>
             <div className="flex rounded-lg border border-stone-300 p-0.5" role="group" aria-label="Currency">
               {CURRENCIES.map((c) => (
                 <button
@@ -254,6 +256,7 @@ export function CheckoutPage() {
             couponError={couponMessage}
             submitError={createOrder.isError ? errorMessage(createOrder.error, productNames) : null}
             appliedCoupon={appliedCoupon}
+            couponShortcuts={demoCoupons(email)}
             canPlaceOrder={canPlaceOrder}
             placing={createOrder.isPending}
             onQuantityChange={setQuantity}

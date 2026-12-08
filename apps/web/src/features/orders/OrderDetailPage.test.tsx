@@ -114,6 +114,9 @@ describe('OrderDetailPage', () => {
       within(statusRegion()).getByText(/^pending$/i, { selector: '[data-badge="payment"]' }),
     ).toBeTruthy();
     expect(screen.getByRole('timer').textContent).toMatch(/^[45]:\d\d$/);
+    // The window is configurable (ORDER_PAYMENT_TTL_MS), so the note must not name a fixed length.
+    expect(within(statusRegion()).getByText(/expire automatically when the timer runs out/i)).toBeTruthy();
+    expect(within(statusRegion()).queryByText(/10 minutes/i)).toBeNull();
     expect(payButton()).toBeTruthy();
     expect(failButton()).toBeTruthy();
     expect(refundButton()).toBeNull();
@@ -367,7 +370,31 @@ describe('OrderDetailPage', () => {
     expect(within(email).getByText(/^retrying$/i)).toBeTruthy();
     expect(within(email).getByText(/2 attempts/i)).toBeTruthy();
     expect(within(email).getByText(/simulated transport failure/i)).toBeTruthy();
+    expect(within(email).getByText(/^last error:/i)).toBeTruthy();
     expect(within(email).getByText(/Total paid \(GBP\): £263\.97/)).toBeTruthy();
+  });
+
+  it('a sent email says "delivered" once and shows an earlier failure as history, not as an error', async () => {
+    renderDetail(
+      paidOrder({
+        notifications: [
+          {
+            ...notification,
+            status: 'sent',
+            attemptCount: 2,
+            lastError: 'Simulated transport failure (fail-first-n, attempt 1)',
+            sentAt: '2026-12-05T12:01:04.000Z',
+          },
+        ],
+      }),
+    );
+
+    const email = await screen.findByRole('region', { name: /confirmation email/i });
+    expect(within(email).getByText(/^sent$/i)).toBeTruthy();
+    expect(email.textContent).toMatch(/2 attempts\s*·\s*delivered/);
+    expect(email.textContent).not.toMatch(/·\s*sent/);
+    expect(within(email).getByText(/^earlier attempt failed: simulated transport failure/i)).toBeTruthy();
+    expect(within(email).queryByText(/last error/i)).toBeNull();
   });
 
   it('shows a not-found message for an unknown order', async () => {

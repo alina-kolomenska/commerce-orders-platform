@@ -22,6 +22,6 @@ paths:
 - **Errors:** map API error `code`s to clear, specific messages (e.g. insufficient stock names the product).
   Every query has loading, empty and error states.
 - **Responsive & accessible:** mobile-first Tailwind; layouts work from 360px to desktop (tables collapse to
-  cards on small screens). Use shadcn/ui primitives, semantic HTML, labelled inputs, visible focus.
+  cards on small screens). Plain Tailwind (no component library), semantic HTML, labelled inputs, visible focus.
 - **Tests:** Vitest + React Testing Library for components with logic (checkout, order actions, status
   badges); mock the API at the fetch layer (MSW), not individual hooks.

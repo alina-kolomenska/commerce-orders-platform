@@ -1,6 +1,6 @@
 # Orders Module — Specification
 
-Status: **Draft v0.1 (Phase 1)** · Owner: Alina Kolomenska · Source: Product Requirements — Orders module
+Status: **v1.0 (as built)** · Owner: Alina Kolomenska · Source: Product Requirements — Orders module
 
 This document is the source of truth for behaviour. Every rule has an ID (`R-<AREA>-<n>`); tests reference
 these IDs. Change the spec first, then the tests, then the code.
@@ -20,15 +20,15 @@ real payment providers, real email delivery, deployment.
 Build the core first. Items marked **(optional)** below go beyond what the Product Requirements ask for; build them only if
 time allows, and list any that were skipped under known limitations.
 
-1. **(optional)** Manual email retry endpoint (R-EML-5). Without it, a notification that exhausts its retries
+1. **(optional, not built)** Manual email retry endpoint (R-EML-5). Without it, a notification that exhausts its retries
    stays `failed` and visible in the UI.
-2. **(optional)** Customer lookup endpoint (`GET /customers/lookup`). Without it, the catalogue shows both
-   currencies, and checkout relies on the email field and `POST /orders/preview` for currency and coupon errors.
-3. **(optional)** `409 IDEMPOTENCY_KEY_REUSED` for the same key with a different body (R-IDM-1). Without it, a
+2. **(optional, not built)** Customer lookup endpoint (`GET /customers/lookup`). Without it, the catalogue has a GBP/EUR
+   switch, and checkout relies on the email field and `POST /orders/preview` for currency and coupon errors.
+3. **(optional, built)** `409 IDEMPOTENCY_KEY_REUSED` for the same key with a different body (R-IDM-1). Without it, a
    reused key simply returns the original order.
-4. **(optional)** DB `CHECK` constraint on valid `(paymentStatus, orderStatus)` pairs (§5, §6). The service
+4. **(optional, built)** DB `CHECK` constraint on valid `(paymentStatus, orderStatus)` pairs (§5, §6). The service
    layer enforces the pairs either way.
-5. **(optional)** CI script that checks every rule ID appears in a test name (§11).
+5. **(optional, not built)** CI script that checks every rule ID appears in a test name (§11).
 
 ## 2. Inputs from the existing system
 
@@ -136,8 +136,8 @@ Assumptions are marked **(A)**; everything else restates the Product Requirement
   records `sent` causes a resend. The `notificationId` is passed to the transport as its idempotency key so a
   real provider can deduplicate. Exactly-once delivery is not claimed.
 - **R-EML-5** Temporary failures are retried with exponential backoff (5 attempts: 2s, 4s, 8s, 16s after
-  the first). After the last failure the notification is marked `failed` and stays visible; **(optional, §1.1)**
-  it can be re-queued manually (`POST /orders/:id/notifications/:notificationId/retry`, which calls `job.retry()`
+  the first). After the last failure the notification is marked `failed` and stays visible; **(optional, §1.1, not
+  built)** it can be re-queued manually (`POST /orders/:id/notifications/:notificationId/retry`, which calls `job.retry()`
   on the failed BullMQ job, see §7).
 - **R-EML-6 (A)** Email delivery is simulated; the rendered subject/body are stored and viewable in the UI.
 
@@ -152,12 +152,12 @@ Assumptions are marked **(A)**; everything else restates the Product Requirement
   `%`, `_` and `\` in the filter are matched literally, not as wildcards.
 - **R-MGT-2** Order detail shows lines, totals, statuses, expiry time, payment attempts, notifications and
   `allowedActions` (computed by the server from the state machine).
-- **R-MGT-3 (A)** No authentication (out of scope), so order lists and customer lookup are not
+- **R-MGT-3 (A)** No authentication (out of scope), so anyone can list any customer's orders; nothing is
   access-controlled. Documented as a known limitation.
 - **R-IDM-1** `POST /orders` requires an `Idempotency-Key` header (UUID); missing or malformed →
   `400 IDEMPOTENCY_KEY_REQUIRED`. The same key + same body for the same customer returns the original order
   (`200`) without reserving anything again, including when the original holds the coupon or the last unit
-  of stock; **(optional, §1.1)** the same key with a different body → `409 IDEMPOTENCY_KEY_REUSED`.
+  of stock; **(optional, §1.1, built)** the same key with a different body → `409 IDEMPOTENCY_KEY_REUSED`.
   Algorithm in §8.
 - **R-IDM-2** State transitions have idempotent effects: a replayed or concurrent transition that finds the
   order already outside the event's source states changes nothing (no stock, coupon, counter or email side
@@ -202,7 +202,7 @@ Half-up edge (IE, 23%): `net = 1050 → VAT = 241.5 → 242`. 100% coupon: `net 
 ## 5. State machine
 
 Two fields, because the Product Requirements ask to show both order and payment status. They are always updated together
-in one transaction, and **(optional, §1.1)** a DB `CHECK` allows only the valid pairs listed in the table below
+in one transaction, and **(optional, §1.1, built)** a DB `CHECK` allows only the valid pairs listed in the table below
 (`pending|failed ↔ pending`, `paid ↔ confirmed`, `expired ↔ cancelled`, `refunded ↔ refunded`):
 `paymentStatus ∈ {pending, failed, paid, expired, refunded}`,
 `orderStatus ∈ {pending, confirmed, cancelled, refunded}`.
@@ -353,7 +353,7 @@ DB-level guards (migration SQL): `CHECK` constraints for non-negative money colu
 `discountPercentage BETWEEN 1 AND 100`, `net = subtotal - discount` and `total = net + vat` on orders and items,
 a consistent coupon snapshot on orders (no coupon → `couponId`, `couponCode`, `discountPercentage` and
 `couponCategory` all null and `discountMinor = 0`; with a coupon → `couponId`, `couponCode` and
-`discountPercentage` set, `couponCategory` null only for an all-products coupon), and **(optional, §1.1)** valid
+`discountPercentage` set, `couponCategory` null only for an all-products coupon), and **(optional, §1.1, built)** valid
 `(paymentStatus, orderStatus)` pairs (§5).
 
 Further guards that back rules stated elsewhere: non-negative customer counters (R-PAY-6), lower-cased customer
@@ -388,11 +388,13 @@ API removes the delayed job as an optimisation; correctness does not depend on i
 
 **Job ids and retention:** BullMQ ignores `add()` for a `jobId` that still exists in any state (waiting,
 delayed, active, completed or failed). Hence the retention options above: completed jobs are removed, so a
-later re-add is possible; failed email jobs are kept for 7 days so manual retry can call `job.retry()` on them
-(if the job has already been removed, the retry endpoint adds a new `email-<id>` job instead).
+later re-add is possible. Failed email jobs are kept for 7 days. The reconcile sweep (step 2 below) revives one
+with `job.retry()` only while its row is still `pending`/`retrying`; it never retries a row already marked
+`failed`. Re-queuing a `failed` email is the job of the optional manual retry endpoint (§1.1), which was not
+built (§12).
 
 **Email processor:** load the notification; if `sent` → no-op. Increment `attemptCount`, set `lastAttemptAt`,
-call `EmailTransport.send({ idempotencyKey: notificationId, … })`. Success → `sent`, `sentAt`. Failure, or no
+call `EmailTransport.send({ idempotencyKey: notificationId, … })`. Success → `sent`, `sentAt` (`lastError` is kept as history of an earlier failed attempt). Failure, or no
 answer within `EMAIL_SEND_TIMEOUT_MS` (default `10000`; counts as a failure with `lastError` "timed out") →
 `lastError`, status `retrying` (attempts left) or `failed` (final attempt), then rethrow so BullMQ applies
 backoff. A timed-out send may still be delivered late; the idempotency key lets the provider drop the duplicate. Never touches the order. Delivery is at-least-once (R-EML-4a).
@@ -402,7 +404,7 @@ behaves per env:
 `EMAIL_SIMULATION_MODE = success | fail-first-n | always-fail`, `EMAIL_FAIL_FIRST_N` (default 1).
 Deterministic on purpose (no random mode), so demos and tests are repeatable. `.env.example` uses
 `fail-first-n` with `N=1`, so every confirmation visibly fails once and recovers on retry; `always-fail`
-demonstrates the `failed` state and manual retry.
+demonstrates the `failed` state.
 
 **Reconcile sweep (every 60 s):**
 1. Orders with `paymentStatus ∈ {pending, failed}` and `expiresAt ≤ now()` → `expireOrder` (covers
@@ -427,6 +429,9 @@ occasionally run twice).
   several instances with skewed clocks agree on when an order expires. A transition reads the DB clock once,
   after the order row lock is held (`clock_timestamp()`), and uses that one instant for the `isDue` check and
   for every timestamp it writes (`paidAt`/`expiredAt`/`refundedAt`, the payment attempt's `createdAt`).
+  `allowedActions` in responses is computed with the API server's clock, so with clock skew `pay` can be
+  offered a few seconds past the DB deadline; the payment then gets `409 ORDER_EXPIRED` (R-PAY-4), which the UI
+  explains before reloading the order.
 - **Create order** (R-IDM-1 is handled before anything is reserved):
   0. Outside a transaction: resolve the customer (`422 CUSTOMER_NOT_FOUND`), then look up
      `(customerId, idempotencyKey)`. Found → same `requestHash` returns `200` with that order; different
@@ -509,14 +514,14 @@ const ErrorResponse = z.object({ error: z.object({ code: z.string(), message: z.
 |---|---|---|---|
 | `GET /health/live`, `GET /health/ready` | — | `200` (ready checks DB + Redis) | `503` |
 | `GET /products?currency=GBP\|EUR` | query | `200 Product[]` (+ `priceMinor` in currency or `null`) | `400` |
-| `GET /customers/lookup?email=` **(optional)** | query | `200 { id, name, email, deliveryCountry, orderCurrency, completedOrdersCount, abandonedOrdersCount, availableCoupons[] }` | `400`, `404 CUSTOMER_NOT_FOUND` |
+| `GET /customers/lookup?email=` **(optional, not built)** | query | `200 { id, name, email, deliveryCountry, orderCurrency, completedOrdersCount, abandonedOrdersCount, availableCoupons[] }` | `400`, `404 CUSTOMER_NOT_FOUND` |
 | `POST /orders/preview` | `CreateOrderRequest` | `200 OrderQuote` (no reservation, no side effects) | as create, except stock is reported as `409 INSUFFICIENT_STOCK` from a non-locking read |
 | `POST /orders` | header `Idempotency-Key: <uuid>`, `CreateOrderRequest` | `201 Order`; replay `200 Order` | `400`, `409`, `422` (see below) |
 | `GET /orders?email=&paymentStatus=&cursor=&limit=` | query (`email` is a trimmed substring, 1–254 chars, R-MGT-1; `limit` 1–100, default 20) | `200 { items: OrderSummary[], nextCursor: string\|null }` | `400` |
 | `GET /orders/:id` | — | `200 Order` | `404 ORDER_NOT_FOUND` |
 | `POST /orders/:id/payments` | `PaymentRequest` | `201 { attempt, order }` (also for a recorded failed attempt) | `404`, `409 ORDER_NOT_PAYABLE`, `409 ORDER_EXPIRED` |
 | `POST /orders/:id/refund` | — | `200 Order` | `404`, `409 ORDER_NOT_REFUNDABLE` |
-| `POST /orders/:id/notifications/:notificationId/retry` **(optional)** | — | `202` | `404`, `409 NOTIFICATION_NOT_RETRYABLE` (only `failed`) |
+| `POST /orders/:id/notifications/:notificationId/retry` **(optional, not built)** | — | `202` | `404`, `409 NOTIFICATION_NOT_RETRYABLE` (only `failed`) |
 
 `OrderSummary` = `id, customerEmail, currency, totalMinor, orderStatus, paymentStatus, createdAt, expiresAt, itemCount`.
 
@@ -526,27 +531,29 @@ const ErrorResponse = z.object({ error: z.object({ code: z.string(), message: z.
 |---|---|---|
 | 400 | `VALIDATION_ERROR` | Zod failure (body/query/params) or unparseable JSON body; `details` = issues |
 | 400 | `IDEMPOTENCY_KEY_REQUIRED` | missing/invalid `Idempotency-Key` on `POST /orders` |
-| 404 | `ORDER_NOT_FOUND`, `NOTIFICATION_NOT_FOUND`, `CUSTOMER_NOT_FOUND` (lookup only) | path/lookup resource missing |
+| 404 | `ORDER_NOT_FOUND` (`NOTIFICATION_NOT_FOUND` and the lookup's `CUSTOMER_NOT_FOUND` belong to the optional endpoints, not built) | path resource missing |
 | 404 | `ROUTE_NOT_FOUND` | no route matches the method and path |
 | 409 | `INSUFFICIENT_STOCK` | R-STK-1 |
 | 409 | `COUPON_ALREADY_USED` | R-CPN-3 |
 | 409 | `ORDER_NOT_PAYABLE`, `ORDER_EXPIRED`, `ORDER_NOT_REFUNDABLE` | §5 |
-| 409 | `IDEMPOTENCY_KEY_REUSED`, `NOTIFICATION_NOT_RETRYABLE` | R-IDM-1, R-EML-5 |
+| 409 | `IDEMPOTENCY_KEY_REUSED` (`NOTIFICATION_NOT_RETRYABLE` belongs to the optional retry endpoint, not built) | R-IDM-1 |
 | 422 | `CUSTOMER_NOT_FOUND`, `PRODUCT_NOT_FOUND`, `PRICE_NOT_AVAILABLE_IN_CURRENCY` | body references something unusable |
 | 422 | `COUPON_NOT_FOUND`, `COUPON_EXPIRED`, `COUPON_NOT_APPLICABLE`, `ORDER_TOO_LARGE` | R-CPN-*, R-ORD-5 |
-| 500 | `INTERNAL_ERROR` | anything unexpected (logged with request id, no internals in body) |
+| 500 | `INTERNAL_ERROR` | anything unexpected (logged on the server, no internals in body) |
 
 Convention: 404 = the URL resource is missing; 422 = the request body refers to something that cannot be used;
 409 = conflict with current state or a concurrent request.
 
 ## 10. UI flows (apps/web)
 
-1. **Identify** **(optional, §1.1)** — "Shop as" email field (no auth) → `GET /customers/lookup`; remembered in
-   local storage. Shows the customer's country, currency and available coupons.
+1. **Identify** — email field plus demo-customer buttons (no auth). The optional lookup endpoint
+   (`GET /customers/lookup`, §1.1) was not built, so the catalogue has a GBP/EUR switch, and once the server quotes
+   the order its currency, VAT country and any coupon error come from `POST /orders/preview`.
 2. **Catalogue** — product cards with price excl. VAT in the customer's currency, stock badge
    (in stock / backorder / out of stock / not sold in this currency), quantity selector, cart.
-3. **Checkout** — cart lines, coupon selector, live `POST /orders/preview` (subtotal, discount, net, VAT with
-   rate, total) → "Place order" (`POST /orders`, fresh `Idempotency-Key`). If the preview rejects the coupon
+3. **Checkout** — cart lines, coupon code field (for the seeded demo customers, their coupons also appear as pills that
+   fill in the field; **Apply** applies the code, and the server still validates it), live `POST /orders/preview` (subtotal, discount, net, VAT with
+   rate, total) → "Place order" (`POST /orders` with an `Idempotency-Key` that is reused when the same cart is retried and replaced when the cart changes). If the preview rejects the coupon
    (any `COUPON_*` error), the checkout marks it "not applied" with the reason and shows the quote without it;
    placing the order then sends no coupon. Adding an eligible product re-applies it automatically.
 4. **Order detail** — statuses, countdown to `expiresAt`, "Simulate successful payment" /
@@ -558,6 +565,8 @@ Convention: 404 = the URL resource is missing; 422 = the request body refers to 
 5. **Orders list** — filter by part of the email and by payment status; responsive table → cards on mobile.
    An order still stored as `pending`/`failed` after its `expiresAt` (browser clock when the list was fetched) shows as
    `expired`/`cancelled`, as on the detail page.
+   The payment status filter uses the stored status, so such an order is still listed under `pending` (shown as
+   expired) and is missing from `expired` until the worker records the expiry.
 
 ## 11. Test plan (acceptance criteria → test level)
 
@@ -582,28 +591,30 @@ Integration (real Postgres + Redis):
   and the last unit of stock → one order, one reservation, replay gets `200`; different body → `409`.
 - R-EML-2: payment responds while the transport hangs (the email is still `pending`).
 - R-EML-3/5: transport fails twice then succeeds → `sent`, `attemptCount = 3`, order still `paid`;
-  always-fail → `failed`, order still `paid`; manual retry re-queues via `job.retry()`.
+  always-fail → `failed`, order still `paid`. (Manual retry via `job.retry()` is optional and not built, §12.)
 - R-EML-4: payment committed, enqueue skipped (simulated crash) → sweeper delivers the email.
 - R-REF-2: refund restores stock, releases the coupon, keeps `completedOrdersCount` (R-PAY-7).
 - R-CUS-2, R-CUR-1, R-ORD-3: error codes and no partial reservations.
 
-API (supertest over the Nest app): status codes and error envelope for each row of §9.
+API (the real Nest app started in the test process, called with `fetch`): status codes and error envelope for each row of §9.
 
 Web (Vitest + RTL + MSW): checkout shows totals from the API, action buttons follow `allowedActions`,
 email status badges and polling stop condition, error messages per code.
 
-Traceability **(optional, §1.1)**: every behavioural rule ID (all except documentation-only R-CUS-4 and R-MGT-3) appears in at
-least one test name; a small script greps the test files for this in CI.
+Traceability **(optional, §1.1, not built)**: every behavioural rule ID (all except documentation-only R-CUS-4 and
+R-MGT-3) should appear in at least one test name; a small CI script that greps the test files for this was not built (§12).
 
 ## 12. Known limitations
 
-- No authentication: any user can look up a customer by email and list orders (R-MGT-3).
+- No authentication: anyone can list any customer's orders (R-MGT-3).
 - Payment and refund are simulated synchronously; a real PSP would be asynchronous (webhooks), adding
   `processing` states and webhook idempotency.
 - `PAYMENT_FAILED` keeps stock and the coupon reserved until expiry, so repeated failures can hold stock for up
   to 10 minutes, and the customer cannot use that coupon on a new order meanwhile.
 - Email delivery is at-least-once; a crash at the wrong moment can send a duplicate confirmation (R-EML-4a).
 - No FX conversion; products without a price in the customer's currency cannot be ordered.
+- Optional items from §1.1 not built: the manual email retry endpoint (a `failed` email stays `failed`), the
+  customer lookup endpoint, and the CI script that checks rule IDs in test names.
 
 ## 13. Open Product Questions
 

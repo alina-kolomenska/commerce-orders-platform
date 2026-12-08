@@ -28,7 +28,7 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
     <>
       <PageHeader
         title={order.data ? `Order ${order.data.id.slice(0, 8)}` : 'Order'}
-        description="Pay, refund or follow the confirmation email."
+        description="Pay, refund or check the email."
         actions={
           <Link href="/orders" className={`text-sm text-stone-600 hover:text-stone-900 ${focusRing}`}>
             ← All orders
@@ -221,7 +221,7 @@ function StatusNote({ order, canPay }: { order: Order; canPay: boolean }) {
       );
     default:
       return canPay
-        ? note('Unpaid orders expire automatically 10 minutes after they are placed.')
+        ? note('Unpaid orders expire automatically when the timer runs out.')
         : note('Payment window closed. Releasing stock and coupon…');
   }
 }
@@ -326,15 +326,19 @@ function EmailPanel({ notifications, paid }: { notifications: EmailNotification[
               </span>
               {n.sentAt && (
                 <span className="text-xs text-stone-500">
-                  · sent <time dateTime={n.sentAt}>{formatTime(n.sentAt)}</time>
+                  · delivered <time dateTime={n.sentAt}>{formatTime(n.sentAt)}</time>
                 </span>
               )}
             </div>
-            {n.lastError && (
-              <p className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs text-rose-800">
-                Last error: {n.lastError}
-              </p>
-            )}
+            {/* The API keeps lastError after a retry succeeds; once sent it is history, not a problem. */}
+            {n.lastError &&
+              (n.status === 'sent' ? (
+                <p className="text-xs text-stone-500">Earlier attempt failed: {n.lastError}</p>
+              ) : (
+                <p className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs text-rose-800">
+                  Last error: {n.lastError}
+                </p>
+              ))}
             <details className="rounded-lg border border-stone-200" open>
               <summary
                 className={`cursor-pointer px-2.5 py-1.5 text-xs font-medium text-stone-700 ${focusRing}`}

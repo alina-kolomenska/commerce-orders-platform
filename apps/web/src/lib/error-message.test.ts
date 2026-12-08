@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from './api.js';
-import { isRetryable } from './error-message.js';
+import { errorMessage, isRetryable } from './error-message.js';
+
+describe('errorMessage', () => {
+  it('ORDER_EXPIRED does not name a fixed window, since ORDER_PAYMENT_TTL_MS is configurable', () => {
+    const message = errorMessage(new ApiError(409, 'ORDER_EXPIRED', 'x'));
+    expect(message).toMatch(/payment window has closed/i);
+    expect(message).not.toMatch(/\d+.minute/i);
+  });
+});
 
 describe('isRetryable', () => {
   it('retries network and server errors, which may pass on a second try', () => {

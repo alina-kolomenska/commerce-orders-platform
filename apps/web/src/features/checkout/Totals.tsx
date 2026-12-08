@@ -23,7 +23,7 @@ export function Totals({ totals }: { totals: OrderTotals }) {
       />
       <div className="flex items-baseline justify-between border-t border-stone-200 pt-2.5 text-base font-semibold text-stone-900">
         <dt>Total</dt>
-        <dd className="tabular-nums">{money(totals.totalMinor)}</dd>
+        <dd className="shrink-0 whitespace-nowrap tabular-nums">{money(totals.totalMinor)}</dd>
       </div>
     </dl>
   );
@@ -41,7 +41,7 @@ function Row({
   return (
     <div className={`flex items-baseline justify-between gap-4 ${className}`}>
       <dt>{label}</dt>
-      <dd className="tabular-nums">{value}</dd>
+      <dd className="shrink-0 whitespace-nowrap tabular-nums">{value}</dd>
     </div>
   );
 }
