@@ -15,8 +15,8 @@ const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-
 // Same focus treatment as the checkout inputs: darker border plus a soft ring, no offset outline.
 const inputClass =
   'w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm outline-none focus-visible:border-stone-900 focus-visible:ring-2 focus-visible:ring-stone-900/15';
-/** Table columns from md up; below that each row is a stacked card. */
-const columns = 'md:grid md:grid-cols-[7rem_minmax(0,1fr)_6.5rem_6.5rem_7rem_9rem] md:items-center md:gap-3';
+/** Table columns from lg up (at md the email column is ~50px); below that each row is a card, two-sided from sm. */
+const columns = 'lg:grid lg:grid-cols-[7rem_minmax(0,1fr)_6.5rem_6.5rem_7rem_9rem] lg:items-center lg:gap-3';
 
 export function OrdersPage() {
   const emailId = useId();
@@ -125,7 +125,7 @@ export function OrdersPage() {
                 <span className="text-right">Total</span>
                 <span>Created</span>
               </div>
-              <div className="space-y-2 md:space-y-0 md:divide-y md:divide-stone-100 md:rounded-2xl md:border md:border-stone-200 md:bg-white">
+              <div className="space-y-2 lg:space-y-0 lg:divide-y lg:divide-stone-100 lg:rounded-2xl lg:border lg:border-stone-200 lg:bg-white">
                 {items.map((order) => (
                   <OrderRow key={order.id} order={order} fetchedAt={orders.dataUpdatedAt} />
                 ))}
@@ -166,34 +166,40 @@ function OrderRow({ order, fetchedAt }: { order: OrderSummary; fetchedAt: number
   return (
     <article
       aria-label={`Order ${order.id.slice(0, 8)}`}
-      className={`relative rounded-2xl border border-stone-200 bg-white p-4 text-sm hover:bg-stone-50 md:rounded-none md:border-0 md:bg-transparent md:px-4 md:py-3 ${columns}`}
+      className={`relative rounded-2xl border border-stone-200 bg-white p-4 text-sm hover:bg-stone-50 sm:flex sm:items-start sm:justify-between sm:gap-4 lg:rounded-none lg:border-0 lg:bg-transparent lg:px-4 lg:py-3 ${columns}`}
     >
-      <Link
-        href={`/orders/${order.id}`}
-        className={`font-mono font-medium text-stone-900 after:absolute after:inset-0 after:content-[''] ${focusRing}`}
-      >
-        {order.id.slice(0, 8)}
-      </Link>
-      <span className="block truncate text-stone-700">{order.customerEmail}</span>
-      <div className="mt-2 flex gap-2 md:contents">
-        <span>
-          <StatusBadge kind="order" status={shown.orderStatus} />
-        </span>
-        <span>
-          <StatusBadge kind="payment" status={shown.paymentStatus} />
-        </span>
+      {/* Two sides of the card from sm; display: contents from lg lets their children fill the table columns. */}
+      <div className="min-w-0 lg:contents">
+        <Link
+          href={`/orders/${order.id}`}
+          className={`font-mono font-medium text-stone-900 after:absolute after:inset-0 after:content-[''] ${focusRing}`}
+        >
+          {order.id.slice(0, 8)}
+        </Link>
+        <span className="block truncate text-stone-700">{order.customerEmail}</span>
+        <div className="mt-2 flex gap-2 lg:contents">
+          <span>
+            <StatusBadge kind="order" status={shown.orderStatus} />
+          </span>
+          <span>
+            <StatusBadge kind="payment" status={shown.paymentStatus} />
+          </span>
+        </div>
       </div>
-      <span className="mt-2 block font-medium tabular-nums text-stone-900 md:mt-0 md:text-right">
-        {formatMinor(order.totalMinor, order.currency)}
-      </span>
-      <div className="text-xs text-stone-500">
-        <time dateTime={order.createdAt} className="block whitespace-nowrap">
-          {dateTime.format(new Date(order.createdAt))}
-        </time>
-        {/* itemCount = distinct products (order lines), not the total quantity. */}
-        <span className="block">
-          {order.itemCount} {order.itemCount === 1 ? 'product' : 'products'}
+      {/* lg:text-left because a display: contents box still passes text-align down to the Created column. */}
+      <div className="shrink-0 sm:text-right lg:contents lg:text-left">
+        <span className="mt-2 block font-medium tabular-nums text-stone-900 sm:mt-0 lg:text-right">
+          {formatMinor(order.totalMinor, order.currency)}
         </span>
+        <div className="text-xs text-stone-500">
+          <time dateTime={order.createdAt} className="block whitespace-nowrap">
+            {dateTime.format(new Date(order.createdAt))}
+          </time>
+          {/* itemCount = distinct products (order lines), not the total quantity. */}
+          <span className="block">
+            {order.itemCount} {order.itemCount === 1 ? 'product' : 'products'}
+          </span>
+        </div>
       </div>
     </article>
   );

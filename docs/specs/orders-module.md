@@ -562,7 +562,8 @@ Convention: 404 = the URL resource is missing; 422 = the request body refers to 
    still stored as `pending`/`failed` (the deadline passed and the expiry job has not committed yet), the page
    shows it as `expired`/`cancelled`, since any payment would be rejected (R-PAY-4), and keeps polling until
    the stored status catches up.
-5. **Orders list** — filter by part of the email and by payment status; responsive table → cards on mobile.
+5. **Orders list** — filter by part of the email and by payment status; a table from 1024 px,
+   cards below that (total and date on the right from 640 px).
    An order still stored as `pending`/`failed` after its `expiresAt` (browser clock when the list was fetched) shows as
    `expired`/`cancelled`, as on the detail page.
    The payment status filter uses the stored status, so such an order is still listed under `pending` (shown as

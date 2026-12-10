@@ -136,6 +136,35 @@ describe('OrdersPage', () => {
     expect(screen.queryByRole('button', { name: /load more/i })).toBeNull();
   });
 
+  it('shows cards up to lg (two-sided from sm) and switches to table columns from lg', async () => {
+    respond = () => ({ items: [summary(1)], nextCursor: null });
+    renderOrders();
+
+    // jsdom applies no CSS, so this checks the breakpoint variants that switch the layout.
+    const [row] = await screen.findAllByRole('article');
+    const list = row!.parentElement!;
+    const header = list.previousElementSibling!;
+    // At md the table's fixed columns leave the email ~50px, so no layout switch may happen there.
+    for (const el of [row!, list, header, ...Array.from(row!.querySelectorAll('*'))]) {
+      expect(el.getAttribute('class') ?? '').not.toMatch(/(^|\s)md:(grid|flex|contents|hidden|block)(\s|$)/);
+    }
+    expect(row!.className).toMatch(/(^|\s)lg:grid(\s|$)/);
+    expect(header.className).toMatch(/(^|\s)lg:grid(\s|$)/);
+
+    expect(row!.className).toMatch(/(^|\s)sm:flex(\s|$)/);
+    const [left, right, ...rest] = Array.from(row!.children) as HTMLElement[];
+    expect(rest).toHaveLength(0);
+    expect(within(left!).getByRole('link')).toBeTruthy();
+    expect(within(left!).getByText('alice@example.co.uk')).toBeTruthy();
+    expect(left!.querySelectorAll('[data-badge]')).toHaveLength(2);
+    expect(within(right!).getByText('£263.97')).toBeTruthy();
+    expect(within(right!).getByText(/5 Dec 2026/)).toBeTruthy();
+    expect(right!.className).toMatch(/(^|\s)sm:text-right(\s|$)/);
+    // Both sides dissolve into the table's six columns from lg.
+    expect(left!.className).toMatch(/(^|\s)lg:contents(\s|$)/);
+    expect(right!.className).toMatch(/(^|\s)lg:contents(\s|$)/);
+  });
+
   it('shows an empty state', async () => {
     respond = () => ({ items: [], nextCursor: null });
     renderOrders();
