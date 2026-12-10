@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
@@ -368,6 +368,164 @@ describe('CheckoutPage', () => {
     await waitFor(() => expect(within(summary).queryByText(/not applied/i)).toBeNull());
     expect(within(summary).getByText(/^Applied:/)).toBeTruthy();
     expect(await within(summary).findByText('£263.97')).toBeTruthy();
+  });
+
+  it('[R-CPN-5] keeps "Place order" disabled until the coupon is re-checked for a changed cart', async () => {
+    let hold: Promise<void> | null = null;
+    let release: () => void = () => undefined;
+    let heldRequests = 0;
+    server.use(
+      http.post('*/api/orders/preview', async ({ request }) => {
+        const body = (await request.json()) as { couponCode?: string; items: { productId: string }[] };
+        const hasFurniture = body.items.some((i) => i.productId === 'prod_chair');
+        if (body.couponCode && !hasFurniture)
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'COUPON_NOT_APPLICABLE',
+                message: 'Coupon does not apply',
+                details: { category: 'furniture' },
+              },
+            },
+            { status: 422 },
+          );
+        if (body.couponCode && hold) {
+          heldRequests += 1;
+          await hold;
+        }
+        // A distinct coupon-less total for the new cart, so the test can tell when that fallback has arrived.
+        if (!body.couponCode && hasFurniture)
+          return HttpResponse.json({ ...quote, coupon: null, discountMinor: 0, totalMinor: 27597 });
+        return HttpResponse.json(quote);
+      }),
+    );
+    const user = renderCheckout();
+    await user.click(screen.getByRole('button', { name: /alice/i }));
+    const headphones = await screen.findByRole('article', { name: 'Wireless Headphones' });
+    await user.click(within(headphones).getByRole('button', { name: /add to cart/i }));
+    await user.type(screen.getByLabelText(/coupon code/i), 'furn10');
+    await user.click(screen.getByRole('button', { name: /apply/i }));
+    const summary = screen.getByRole('region', { name: /order summary/i });
+    expect(await within(summary).findByText(/not applied/i)).toBeTruthy();
+
+    hold = new Promise<void>((resolve) => (release = resolve));
+    const chair = screen.getByRole('article', { name: 'Ergonomic Office Chair' });
+    await user.click(within(chair).getByRole('button', { name: /add to cart/i }));
+    await waitFor(() => expect(heldRequests).toBe(1));
+    // The coupon-less fallback for the new cart has arrived; the coupon check is still held.
+    expect(await within(summary).findByText('£275.97')).toBeTruthy();
+
+    const placeOrder = screen.getByRole('button', { name: /place order/i });
+    expect(placeOrder.hasAttribute('disabled')).toBe(true);
+
+    release();
+    await waitFor(() => expect(within(summary).getByText(/^Applied:/)).toBeTruthy());
+    await waitFor(() => expect(placeOrder.hasAttribute('disabled')).toBe(false));
+  });
+
+  it('[R-CPN-5] enables "Place order" again with the new full-price total when the re-checked coupon is still rejected', async () => {
+    let hold: Promise<void> | null = null;
+    let release: () => void = () => undefined;
+    let heldRequests = 0;
+    server.use(
+      http.post('*/api/orders/preview', async ({ request }) => {
+        const body = (await request.json()) as { couponCode?: string; items: { quantity: number }[] };
+        if (body.couponCode) {
+          if (hold) {
+            heldRequests += 1;
+            await hold;
+          }
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'COUPON_NOT_APPLICABLE',
+                message: 'Coupon does not apply',
+                details: { category: 'furniture' },
+              },
+            },
+            { status: 422 },
+          );
+        }
+        const quantity = body.items.reduce((sum, i) => sum + i.quantity, 0);
+        return HttpResponse.json({ ...quote, coupon: null, discountMinor: 0, totalMinor: 10798 * quantity });
+      }),
+    );
+    const user = renderCheckout();
+    await user.click(screen.getByRole('button', { name: /alice/i }));
+    const headphones = await screen.findByRole('article', { name: 'Wireless Headphones' });
+    await user.click(within(headphones).getByRole('button', { name: /add to cart/i }));
+    await user.type(screen.getByLabelText(/coupon code/i), 'furn10');
+    await user.click(screen.getByRole('button', { name: /apply/i }));
+    const summary = screen.getByRole('region', { name: /order summary/i });
+    expect(await within(summary).findByText('£107.98')).toBeTruthy();
+
+    hold = new Promise<void>((resolve) => (release = resolve));
+    await user.click(within(headphones).getByRole('button', { name: /increase quantity/i }));
+    await waitFor(() => expect(heldRequests).toBe(1));
+    expect(await within(summary).findByText('£215.96')).toBeTruthy();
+    const placeOrder = screen.getByRole('button', { name: /place order/i });
+    expect(placeOrder.hasAttribute('disabled')).toBe(true);
+
+    release();
+    await waitFor(() => expect(placeOrder.hasAttribute('disabled')).toBe(false));
+    expect(within(summary).getByText(/not applied/i)).toBeTruthy();
+    expect(within(summary).getByText('£215.96')).toBeTruthy();
+
+    await user.click(placeOrder);
+    await waitFor(() => expect(createRequests).toHaveLength(1));
+    expect(createRequests[0]!.body).not.toHaveProperty('couponCode');
+    expect(createRequests[0]!.body).toMatchObject({ items: [{ quantity: 2 }] });
+  });
+
+  it('[R-CPN-5] also waits for the coupon verdict when returning to the tab re-checks a rejected coupon', async () => {
+    let hold: Promise<void> | null = null;
+    let release: () => void = () => undefined;
+    let heldRequests = 0;
+    server.use(
+      http.post('*/api/orders/preview', async ({ request }) => {
+        const body = (await request.json()) as { couponCode?: string };
+        if (!body.couponCode) return HttpResponse.json({ ...quote, coupon: null, discountMinor: 0 });
+        if (hold) {
+          heldRequests += 1;
+          await hold;
+        }
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'COUPON_NOT_APPLICABLE',
+              message: 'Coupon does not apply',
+              details: { category: 'furniture' },
+            },
+          },
+          { status: 422 },
+        );
+      }),
+    );
+    const user = renderCheckout();
+    await user.click(screen.getByRole('button', { name: /alice/i }));
+    const headphones = await screen.findByRole('article', { name: 'Wireless Headphones' });
+    await user.click(within(headphones).getByRole('button', { name: /add to cart/i }));
+    await user.type(screen.getByLabelText(/coupon code/i), 'furn10');
+    await user.click(screen.getByRole('button', { name: /apply/i }));
+    const summary = screen.getByRole('region', { name: /order summary/i });
+    expect(await within(summary).findByText(/not applied/i)).toBeTruthy();
+    const placeOrder = screen.getByRole('button', { name: /place order/i });
+    await waitFor(() => expect(placeOrder.hasAttribute('disabled')).toBe(false));
+
+    hold = new Promise<void>((resolve) => (release = resolve));
+    try {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await waitFor(() => expect(heldRequests).toBe(1));
+      expect(placeOrder.hasAttribute('disabled')).toBe(true);
+
+      release();
+      await waitFor(() => expect(placeOrder.hasAttribute('disabled')).toBe(false));
+      expect(within(summary).getByText(/not applied/i)).toBeTruthy();
+    } finally {
+      release();
+      focusManager.setFocused(undefined);
+    }
   });
 
   it('[R-CUS-2] shows the preview error when the email is not a known customer', async () => {

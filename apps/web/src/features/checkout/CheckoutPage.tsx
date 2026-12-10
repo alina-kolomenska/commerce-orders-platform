@@ -127,8 +127,13 @@ export function CheckoutPage() {
     ...(quote ? [formatMinor(quote.totalMinor, quote.currency)] : []),
   ].join(' · ');
 
+  // While a rejected coupon is re-checked (cart change or refetch), wait for its verdict: it may apply now.
   const canPlaceOrder =
-    activeRequest !== null && emailSettled && quote !== undefined && !activePreview.isPlaceholderData;
+    activeRequest !== null &&
+    emailSettled &&
+    quote !== undefined &&
+    !activePreview.isPlaceholderData &&
+    !(couponRejected && preview.isFetching);
 
   const placeOrder = () => {
     if (!activeRequest || !canPlaceOrder) return;

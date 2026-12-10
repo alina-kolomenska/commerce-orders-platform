@@ -555,7 +555,9 @@ Convention: 404 = the URL resource is missing; 422 = the request body refers to 
    fill in the field; **Apply** applies the code, and the server still validates it), live `POST /orders/preview` (subtotal, discount, net, VAT with
    rate, total) → "Place order" (`POST /orders` with an `Idempotency-Key` that is reused when the same cart is retried and replaced when the cart changes). If the preview rejects the coupon
    (any `COUPON_*` error), the checkout marks it "not applied" with the reason and shows the quote without it;
-   placing the order then sends no coupon. Adding an eligible product re-applies it automatically.
+   placing the order then sends no coupon. Adding an eligible product re-applies it automatically; while a
+   rejected coupon is being re-checked (a changed cart, or a refetch such as on returning to the tab),
+   "Place order" waits for that verdict, and is enabled again if the coupon is still rejected.
 4. **Order detail** — statuses, countdown to `expiresAt`, "Simulate successful payment" /
    "Simulate failed payment", attempt history (newest first, collapsible), refund button, confirmation email
    status with retries and a preview of the email body. Once the server stops offering `pay` for an order

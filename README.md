@@ -269,6 +269,8 @@ docker compose exec postgres psql -U orders -d orders -c 'SELECT email, "complet
 - A failed payment keeps stock and the coupon reserved until the order expires (up to 10 minutes).
 - A coupon the server rejects is dropped at checkout: the order is placed at the full price shown, with a
   "not applied" note as the only warning (a product decision; spec §10).
+- Web API calls have no client timeout. If a price preview never returns, "Place order" stays disabled until
+  the cart changes or the page is reloaded.
 - Near the deadline the orders list and the order page can briefly disagree on "expired": the list judges by
   the browser clock when it was loaded, the order page by the server's `allowedActions`.
 - The payment status filter uses the stored status. An overdue order the worker has not expired yet is
